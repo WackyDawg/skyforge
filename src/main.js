@@ -1,0 +1,353 @@
+import * as THREE from 'three';
+import { Terrain } from './terrain.js';
+import { Sky } from './sky.js';
+import { AlpineClouds } from './alpine-clouds.js';
+import { Forest } from './trees.js';
+import { Jet } from './jet.js';
+import { loadGraphiteFighter, installPlayerFighter } from './graphite-fighter.js';
+import { FlightModel } from './flight.js';
+import { CameraRig, CAMERA_MODES } from './camera.js';
+import { CockpitView } from './cockpit-view.js';
+import { ControllerRumble } from './controller-rumble.js';
+import { PatrolFire } from './patrol-fire.js';
+import { Input } from './input.js';
+import { CockpitHUD } from './cockpit-hud.js';
+import { ArcadeWeapons } from './arcade-weapons.js';
+import { drawWeaponHUD, drawCombatHUD } from './weapon-hud.js';
+import { drawRadar } from './radar.js';
+import { FighterPatrols } from './patrols.js';
+import { Effects, Ribbon } from './effects.js';
+import { JetAudio } from './audio.js';
+import { GroundFires } from './smoke.js';
+import { createPost } from './post.js';
+
+const $ = (id) => document.getElementById(id);
+const status = (t) => { $('load-status').textContent = t; };
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+async function boot() {
+  const canvas = $('scene');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+  if (!renderer.capabilities.isWebGL2) throw new Error('WebGL2 is required.');
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.5;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.05, 250000);
+  const sunDir = new THREE.Vector3(0.82, 0.42, -0.38).normalize();
+
+  status('Forming the sky');
+  await nextFrame();
+  const terrain = new Terrain(renderer, scene, sunDir);
+  const terrainReady = terrain.generate();
+  // Boot owns this promise and awaits it before any placement or physics.
+  terrainReady.catch(() => {});
+  const sky = new Sky(scene, renderer, sunDir);
+  scene.environment = sky.envMap;
+  scene.fog = new THREE.FogExp2(new THREE.Color(0.80, 0.95, 1.2), 3.0e-5);
+
+  status('Seeding forests & clouds');
+  await nextFrame();
+  const cloudsReady = AlpineClouds.create(scene, sunDir);
+  cloudsReady.catch(() => {});
+  const forest = new Forest(scene, terrain);
+
+  status('Assembling aircraft');
+  await nextFrame();
+  const jet = new Jet(renderer);
+  scene.add(jet.group);
+  const [fighterTemplate] = await Promise.all([loadGraphiteFighter(), loadCustomModel(jet, renderer)]);
+  if (!jet.custom) installPlayerFighter(jet, fighterTemplate);
+  const [cockpitView, clouds] = await Promise.all([CockpitView.create(jet, renderer), cloudsReady, terrainReady]);
+
+  // sun light with a tight shadow frustum that follows the jet
+  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.93, 0.84), 3.4 * Math.PI);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera;
+  sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 400;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun, sun.target);
+
+  const flight = new FlightModel();
+  const patrols = new FighterPatrols(scene, fighterTemplate);
+  const rig = new CameraRig(camera, jet, flight, terrain);
+  const input = new Input(canvas);
+  const rumble = new ControllerRumble((msg) => { try { toast(msg); } catch {} });
+  const patrolFire = new PatrolFire(scene, patrols, terrain);
+  const hud = new CockpitHUD($('hud'));
+  const effects = new Effects(scene, sunDir);
+  const audio = new JetAudio();
+  const weapons = new ArcadeWeapons(scene, jet, terrain, patrols, effects, audio);
+  hud.weapons = weapons;
+  const post = createPost(renderer, scene, camera);
+  const trails = [new Ribbon(scene, { width: 0.12, life: 2.2 }), new Ribbon(scene, { width: 0.12, life: 2.2 })];
+  const contrails = [new Ribbon(scene, { width: 0.7, life: 9, grow: 0.8, max: 200, color: new THREE.Color(1.4, 1.45, 1.55) }), new Ribbon(scene, { width: 0.7, life: 9, grow: 0.8, max: 200, color: new THREE.Color(1.4, 1.45, 1.55) })];
+
+  const lastNoz = [new THREE.Vector3(), new THREE.Vector3()]; let haveNoz = false;
+  // spawn over a deep valley heading into the range
+  const spawn = () => {
+    const p = new THREE.Vector3(1200, 0, 3000);
+    let best = 1e9;
+    for (let i = 0; i < 40; i++) {
+      const x = (i % 8 - 4) * 600, z = (Math.floor(i / 8) - 2) * 600 + 3000;
+      const h = terrain.getHeight(x, z);
+      if (h < best) { best = h; p.set(x, 0, z); }
+    }
+    let maxAhead = 0;
+    for (let d = 0; d < 6000; d += 150) maxAhead = Math.max(maxAhead, terrain.getHeight(p.x, p.z - d));
+    p.y = Math.max(best + 900, Math.min(maxAhead + 250, best + 2600));
+    flight.reset(p, 0, 235);
+    patrols.reset(p, terrain);
+    weapons.reset();
+    patrolFire.reset(p);
+    rumble.stop();
+    jet.group.visible = true;
+    trails.forEach((t) => t.clear()); contrails.forEach((t) => t.clear());
+    crashTimer = -1;
+    haveNoz = false;
+    combat.health = 100; combat.flash = 0; combat.shotDown = false;
+    $('crash').classList.remove('show');
+  };
+  let crashTimer = -1;
+  const combat = { health: 100, flash: 0, kills: 0, shotDown: false };
+  let lastKills = 0;
+  spawn();
+  const fires = new GroundFires(effects.smoke, effects.fire, terrain, flight.pos.clone(), 10);
+  // pre-roll the plumes so they are fully formed at start
+  for (let i = 0; i < 300; i++) { fires.update(0.15, flight.pos); effects.smoke.update(0.15, flight.pos, effects.wind); }
+  rig.setMode(1);
+  jet.updateScreens(flight);
+
+  const syncJet = () => { jet.group.position.copy(flight.pos); jet.group.quaternion.copy(flight.quat); };
+  syncJet();
+  cockpitView.update(true);
+  rig.update(0.016, { looking: false, lookDX: 0, lookDY: 0, wheel: 0, padLookX: 0, padLookY: 0 });
+  camera.updateMatrixWorld();
+  terrain.update(camera.position, camera, flight.pos);
+  clouds.update(camera.position);
+
+  // warm up shaders before showing
+  status('Compiling shaders');
+  await nextFrame();
+  renderer.setRenderTarget(post.composer.readBuffer);
+  renderer.compile(scene, camera);
+  renderer.setRenderTarget(null);
+  post.render(0);
+
+  $('load-status').textContent = 'Ready';
+  $('start').classList.add('ready');
+  let started = false;
+  const begin = () => {
+    if (started) return;
+    started = true;
+    audio.start();
+    $('loader').classList.add('hide');
+    setTimeout(() => $('loader').remove(), 900);
+    $('help').classList.add('show');
+    setTimeout(() => $('help').classList.remove('show'), 9000);
+  };
+  $('start').addEventListener('click', begin);
+  $('link-ds4')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const ok = await rumble.linkPlayStation();
+    $('link-ds4').textContent = ok ? 'PS4 VIBRATION LINKED' : 'LINK PS4 VIBRATION';
+  });
+  rumble.hid.auto().then((ok) => { if (ok && $('link-ds4')) $('link-ds4').textContent = 'PS4 VIBRATION LINKED'; });
+  addEventListener('keydown', (e) => { if (e.code === 'Enter' || e.code === 'Space') begin(); }, { once: false });
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+    post.resize(innerWidth, innerHeight);
+  });
+
+  const clock = new THREE.Clock();
+  let time = 0, acc = 0, screenT = 0, paused = false;
+  const STEP = 1 / 120;
+  const tipW = new THREE.Vector3(), nozW = new THREE.Vector3();
+
+  function frame() {
+    requestAnimationFrame(frame);
+    let dt = Math.min(clock.getDelta(), 0.05);
+    const inp = input.poll();
+
+    if (started) {
+      if (input.wasPressed('KeyC')) rig.next();
+      for (let i = 0; i < CAMERA_MODES.length; i++) if (input.wasPressed('Digit' + (i + 1))) rig.setMode(i);
+      if (input.wasPressed('KeyH')) $('help').classList.toggle('show');
+      if (input.wasPressed('KeyK')) rumble.linkPlayStation();
+      if (input.wasPressed('KeyT')) {
+        rumble.impulse(1, 1, 1000);
+        toast(inp.gamepad ? 'Rumble test: ' + (inp.gamepad.vibrationActuator ? 'sent to ' + inp.gamepad.id.split(' (')[0] : 'no motors exposed') : 'Rumble test: no controller seen - press a pad button first');
+      }
+      if (input.wasPressed('KeyM')) $('mute').textContent = audio.toggleMute() ? 'SOUND OFF' : '';
+      if (input.wasPressed('KeyI')) { input.invertPitch = !input.invertPitch; toast(input.invertPitch ? 'Pitch inverted' : 'Pitch normal'); }
+      if (input.wasPressed('KeyP')) { paused = !paused; audio.setPaused(paused); toast(paused ? 'Paused' : 'Resumed'); }
+      if (input.wasPressed('Enter') || input.wasPressed('Backspace')) spawn();
+    }
+    if (paused || !started) dt = started ? 0 : dt * 0.25;
+    time += dt;
+
+    // controls -> flight model (smoothed keyboard input)
+    const k = 1 - Math.exp(-dt * (inp.analog ? 30 : 7));
+    flight.input.pitch += (inp.pitch - flight.input.pitch) * k;
+    flight.input.roll += (inp.roll - flight.input.roll) * k;
+    flight.input.yaw += (inp.yaw - flight.input.yaw) * (1 - Math.exp(-dt * 5));
+    if (started) {
+      flight.throttle = THREE.MathUtils.clamp(flight.throttle + inp.throttle * dt * 0.45, 0, 1);
+      if (inp.afterburner) flight.throttle = 1;
+      flight.afterburner = inp.afterburner;
+      flight.airbrake += ((inp.airbrake ? 1 : 0) - flight.airbrake) * (1 - Math.exp(-dt * 3));
+    }
+
+    acc += dt;
+    while (acc >= STEP) { flight.step(STEP, terrain); acc -= STEP; }
+
+    if (flight.crashed && crashTimer < 0) {
+      crashTimer = 0;
+      jet.group.visible = false;
+      effects.explode(flight.pos.clone(), flight.vel.clone());
+      audio.boom();
+      rumble.impulse(1, 1, 900);
+      patrolFire.reset(flight.pos);
+      flight.vel.set(0, 0, 0);
+      $('crash').querySelector('div').firstChild.nodeValue = combat.shotDown ? 'SHOT DOWN' : 'AIRCRAFT LOST';
+      $('crash').classList.add('show');
+    }
+    if (crashTimer >= 0) { crashTimer += dt; if (crashTimer > 6) spawn(); }
+
+    syncJet();
+    if (started && !flight.crashed) patrols.update(dt, flight);
+    combat.flash = Math.max(0, combat.flash - dt);
+    combat.kills = patrols.kills;
+    if (patrols.kills > lastKills) { lastKills = patrols.kills; rumble.impulse(0.7, 0.5, 350); toast('SPLASH ONE  -  ' + patrols.kills + (patrols.kills === 1 ? ' kill' : ' kills')); }
+    const bombsBefore = weapons.bombCount;
+    if (started) weapons.update(dt, inp, flight);
+    if (weapons.bombCount < bombsBefore) rumble.impulse(0.5, 0.2, 200);
+    if (started && !paused && !flight.crashed) {
+      const hit = dt > 0 ? patrolFire.update(dt, flight) : null;
+      if (hit) {
+        combat.health -= hit === 'rocket' ? 34 : 7;
+        combat.flash = 0.35;
+        if (combat.health <= 0) { combat.shotDown = true; flight.crashed = true; }
+      }
+      rumble.update(inp.gamepad, {
+        throttle: flight.throttleActual, ab: flight.afterburner ? flight.abActual : 0,
+        g: flight.gLoad, mach: flight.mach, stall: flight.stall, airbrake: flight.airbrake,
+        firing: weapons.fireTime > 0, hit, health: combat.health,
+      });
+    } else if (started && !paused && crashTimer >= 0 && crashTimer < 1) {
+      // let the crash / shoot-down impulse play out
+      rumble.update(inp.gamepad, { throttle: 0, ab: 0, g: 1, mach: 0, stall: false, airbrake: 0, firing: false, hit: null });
+    } else {
+      rumble.stop();
+    }
+    jet.update(dt, flight);
+    cockpitView.update(rig.mode === 1);
+    rig.update(dt, input);
+    camera.updateMatrixWorld();
+
+    // trails
+    if (!flight.crashed) {
+      const vort = THREE.MathUtils.smoothstep(flight.gLoad, 3.0, 6.5) * THREE.MathUtils.smoothstep(flight.speed, 100, 200);
+      jet.tipR.getWorldPosition(tipW); trails[0].push(tipW, vort * 0.55, time);
+      jet.tipL.getWorldPosition(tipW); trails[1].push(tipW, vort * 0.55, time);
+      const con = THREE.MathUtils.smoothstep(flight.altitude, 5200, 6500);
+      for (let i = 0; i < 2; i++) {
+        nozW.set(i ? -0.68 : 0.68, 0, 14).applyQuaternion(flight.quat).add(flight.pos);
+        contrails[i].push(nozW, con * 0.5, time);
+      }
+    }
+    trails.forEach((t) => t.update(camera.position, time));
+    contrails.forEach((t) => t.update(camera.position, time));
+
+    effects.update(dt, camera.position);
+    fires.update(dt, camera.position);
+    // engine exhaust smoke / heat haze trail
+    if (!flight.crashed && dt > 0) {
+      const thr = flight.throttleActual;
+      for (let i = 0; i < 2; i++) {
+        nozW.set(i ? -0.68 : 0.68, 0, 9.6).applyQuaternion(flight.quat).add(flight.pos);
+        if (haveNoz) for (let s = 0; s < 3; s++) {
+          const p = lastNoz[i].clone().lerp(nozW, (s + Math.random()) / 3);
+          const v = 0.55 + Math.random() * 0.1;
+          effects.smoke.add({ pos: p, vel: flight.vel.clone().multiplyScalar(0.25).add(new THREE.Vector3((Math.random()-0.5)*2, (Math.random()-0.5)*2, (Math.random()-0.5)*2)), drag: 3, buoy: 0.5, life: 2.2 + Math.random(), size0: 0.9, grow: 4.5, col: new THREE.Color(v, v, v * 1.02), a0: 0.05 + thr * 0.07 + flight.abActual * 0.05, windK: 0.3, fadeIn: 0.05 });
+        }
+        lastNoz[i].copy(nozW);
+      }
+      haveNoz = true;
+    }
+    terrain.update(camera.position, camera, flight.pos);
+    clouds.update(camera.position);
+    forest.update(camera.position);
+
+    sun.position.copy(flight.pos).addScaledVector(sunDir, 150);
+    sun.target.position.copy(flight.pos);
+
+    screenT += dt;
+    if (rig.mode === 1 && screenT > 0.1) { jet.updateScreens(flight); screenT = 0; }
+
+    // ground proximity warning: predict 6 s ahead
+    let pullUp = false;
+    if (!flight.crashed && flight.vs < -5) {
+      for (let s = 1; s <= 6; s++) {
+        const px = flight.pos.x + flight.vel.x * s, pz = flight.pos.z + flight.vel.z * s, py = flight.pos.y + flight.vel.y * s;
+        if (py < terrain.getHeight(px, pz) + 30) { pullUp = true; break; }
+      }
+    }
+
+    post.render(time);
+    hud.draw(dt, camera, flight, rig, rig.mode === 1 ? cockpitView : jet, { pullUp });
+    if (started && !flight.crashed) {
+      drawRadar(hud, flight, patrols.aircraft, patrols.time, rig.mode === 1);
+      drawWeaponHUD(hud, weapons);
+      drawCombatHUD(hud, combat, patrols.threat);
+    }
+    audio.update(flight, rig.mode === 1, pullUp, flight.crashed, time, camera, jet.group, patrols.aircraft, rig.mode === 4);
+    input.endFrame();
+  }
+  requestAnimationFrame(frame);
+
+  let toastT;
+  function toast(msg) {
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 1400);
+  }
+  window.__game = { flight, rig, terrain, jet, renderer, scene, camera, patrols, combat, rumble };
+}
+
+// Optional high-detail model: drop assets/jet.glb (+ optional assets/jet.json {"rotationY":deg,"length":m,"offset":[x,y,z]}).
+async function loadCustomModel(jet) {
+  try {
+    const head = await fetch('./assets/jet.glb', { method: 'HEAD' });
+    if (!head.ok) return;
+    status('Loading high-detail aircraft model');
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    let cfg = { rotationY: 0, length: 19, offset: [0, 0, 0] };
+    try { const r = await fetch('./assets/jet.json'); if (r.ok) cfg = { ...cfg, ...(await r.json()) }; } catch {}
+    const gltf = await new GLTFLoader().loadAsync('./assets/jet.glb');
+    const m = gltf.scene;
+    m.rotation.y = THREE.MathUtils.degToRad(cfg.rotationY);
+    m.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(m), size = box.getSize(new THREE.Vector3());
+    const s = cfg.length / Math.max(size.x, size.y, size.z);
+    m.scale.setScalar(s);
+    m.updateMatrixWorld(true);
+    const c = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
+    m.position.sub(c).add(new THREE.Vector3(...cfg.offset));
+    m.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material) o.material.envMapIntensity = 0.7; } });
+    jet.useCustomModel(m);
+  } catch (e) { console.warn('Custom model not loaded:', e); }
+}
+
+boot().catch((e) => {
+  console.error(e);
+  $('load-status').textContent = 'Error: ' + e.message;
+});

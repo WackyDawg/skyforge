@@ -1,0 +1,56 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uCA: { value: 0.00035 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; uniform float uCA;
+    varying vec2 vUv;
+    void main(){
+      vec2 d = vUv - 0.5;
+      float r2 = dot(d, d);
+      vec2 off = d * uCA * r2 * 4.0;
+      vec3 col;
+      col.r = texture2D(tDiffuse, vUv - off).r;
+      col.g = texture2D(tDiffuse, vUv).g;
+      col.b = texture2D(tDiffuse, vUv + off).b;
+      // vignette
+      col *= mix(1.0, smoothstep(0.85, 0.2, sqrt(r2)), 0.35);
+      // subtle split-tone: cool shadows, warm highlights
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col *= mix(vec3(0.94, 1.0, 1.07), vec3(1.03, 1.0, 0.97), smoothstep(0.05, 1.5, l));
+      // film grain
+      float n = fract(sin(dot(vUv * uRes + fract(uTime * 7.13) * 100.0, vec2(12.9898, 78.233))) * 43758.5453);
+      col *= 1.0 + (n - 0.5) * 0.012;
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+};
+
+export function createPost(renderer, scene, camera) {
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.55, 3.2);
+  composer.addPass(bloom);
+  const grade = new ShaderPass(GradeShader);
+  composer.addPass(grade);
+  composer.addPass(new OutputPass());
+  return {
+    composer, bloom, grade,
+    render(time) {
+      grade.uniforms.uTime.value = time;
+      grade.uniforms.uRes.value.set(size.x, size.y);
+      composer.render();
+    },
+    resize(w, h) {
+      composer.setSize(w, h);
+      renderer.getDrawingBufferSize(size);
+    },
+  };
+}

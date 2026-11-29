@@ -1,0 +1,13 @@
+# Local tool settings
+.claude/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# Reference screenshots from other games (copyrighted, not part of the project)
+KNG02_coverHD.jpg
+*.jpg.webp
+battlefield-6-*
+new HUD.jpg
+terrain-preview.jpg

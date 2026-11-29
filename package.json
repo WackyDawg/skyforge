@@ -1,0 +1,12 @@
+{
+  "name": "skyforge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser-based alpine fighter-jet flight and dogfight game built with Three.js",
+  "scripts": {
+    "start": "node server.js 8080"
+  },
+  "engines": {
+    "node": ">=16"
+  }
+}

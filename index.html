@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Skyforge Flight Test</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <style>
+    :root { --fg: #e9f3ff; --dim: rgba(233,243,255,.55); --accent: #78dcff; --bg: #05080c; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font-family: 'Rajdhani', 'Segoe UI', sans-serif; }
+    canvas { display: block; }
+    #scene { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+    #hud { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+    #loader { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #142233 0%, #05080c 70%); transition: opacity .8s ease; z-index: 10; }
+    #loader.hide { opacity: 0; pointer-events: none; }
+    .card { text-align: center; padding: 0 16px; }
+    .title { font-size: clamp(40px, 7vw, 84px); font-weight: 700; letter-spacing: .18em; margin: 0; }
+    .sub { color: var(--dim); letter-spacing: .4em; font-size: 14px; margin-top: 4px; }
+    #load-status { margin-top: 38px; color: var(--accent); letter-spacing: .25em; font-size: 14px; text-transform: uppercase; min-height: 20px; }
+    #start { margin-top: 26px; padding: 12px 42px; font: 600 18px 'Rajdhani', sans-serif; letter-spacing: .3em; color: var(--bg); background: var(--fg); border: 0; cursor: pointer; opacity: .15; pointer-events: none; transition: opacity .4s; }
+    #start.ready { opacity: 1; pointer-events: auto; }
+    #start:hover { background: var(--accent); }
+    .hint { margin-top: 18px; color: var(--dim); font-size: 13px; letter-spacing: .12em; }
+    #help { position: fixed; right: 16px; bottom: 16px; width: min(320px, calc(100vw - 32px)); background: rgba(6,10,16,.62); backdrop-filter: blur(6px); border: 1px solid rgba(233,243,255,.12); padding: 14px 16px; font-size: 14px; letter-spacing: .04em; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; pointer-events: none; }
+    #help.show { opacity: 1; transform: none; }
+    #help h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .3em; color: var(--accent); }
+    #help table { width: 100%; border-collapse: collapse; }
+    #help td { padding: 2px 0; }
+    #help td:first-child { color: var(--dim); white-space: nowrap; padding-right: 12px; }
+    kbd { font: 600 12px 'Rajdhani', sans-serif; border: 1px solid rgba(233,243,255,.35); padding: 0 5px; border-radius: 3px; }
+    #crash { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; opacity: 0; transition: opacity .6s; }
+    #crash.show { opacity: 1; }
+    #crash div { text-align: center; font-size: 34px; letter-spacing: .3em; font-weight: 700; text-shadow: 0 2px 20px rgba(0,0,0,.6); }
+    #crash small { display: block; font-size: 14px; letter-spacing: .2em; color: var(--dim); margin-top: 6px; }
+    #toast { position: fixed; top: 80px; left: 50%; transform: translateX(-50%); font-size: 15px; letter-spacing: .2em; opacity: 0; transition: opacity .25s; pointer-events: none; text-transform: uppercase; }
+    #toast.show { opacity: 1; }
+    #mute { position: fixed; top: 16px; right: 16px; font-size: 12px; letter-spacing: .2em; color: var(--dim); }
+  </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "./assets/vendor/three-r170/build/three.module.min.js",
+      "three/addons/": "./assets/vendor/three-r170/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <canvas id="hud"></canvas>
+  <div id="crash"><div>AIRCRAFT LOST<small>Respawning… press Enter to respawn now</small></div></div>
+  <div id="toast"></div>
+  <div id="mute"></div>
+  <div id="help">
+    <h3>CONTROLS</h3>
+    <table>
+      <tr><td><kbd>W</kbd> <kbd>S</kbd></td><td>Pitch down / pull up</td></tr>
+      <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>Roll</td></tr>
+      <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>Yaw (rudder)</td></tr>
+      <tr><td><kbd>R</kbd> <kbd>F</kbd></td><td>Throttle up / down</td></tr>
+      <tr><td><kbd>Shift</kbd></td><td>Afterburner (hold)</td></tr>
+      <tr><td><kbd>Space</kbd></td><td>Airbrake (hold)</td></tr>
+      <tr><td><kbd>C</kbd> / <kbd>1</kbd>–<kbd>5</kbd></td><td>Camera: chase, cockpit, wide, orbit, flyby</td></tr>
+      <tr><td>Right drag / <kbd>V</kbd></td><td>Free look · wheel to zoom</td></tr>
+      <tr><td>Left click / <kbd>J</kbd></td><td>Fire cannon (hold)</td></tr>
+      <tr><td><kbd>B</kbd></td><td>Drop one bomb</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>Respawn</td></tr>
+      <tr><td><kbd>K</kbd> <kbd>T</kbd></td><td>Link PS4 vibration · rumble test</td></tr>
+      <tr><td><kbd>I</kbd> <kbd>M</kbd> <kbd>P</kbd> <kbd>H</kbd></td><td>Invert pitch · mute · pause · help</td></tr>
+      <tr><td>Gamepad</td><td>Sticks fly/look, triggers throttle (full RT for afterburner), bumpers yaw, A cannon, B bomb, Y camera</td></tr>
+    </table>
+  </div>
+  <div id="loader">
+    <div class="card">
+      <h1 class="title">SKYFORGE</h1>
+      <div class="sub">ALPINE FLIGHT TEST</div>
+      <div id="load-status">Loading engine</div>
+      <button id="start">FLY</button>
+      <div><button id="link-ds4" style="margin-top:14px;padding:8px 18px;font:600 13px 'Rajdhani',sans-serif;letter-spacing:.2em;color:var(--fg);background:transparent;border:1px solid rgba(233,243,255,.35);cursor:pointer">LINK PS4 VIBRATION</button></div>
+      <div class="hint">Best with a dedicated GPU · Chrome / Edge / Firefox</div>
+    </div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
