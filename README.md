@@ -1,6 +1,6 @@
 # Skyforge — Alpine Flight Test
 
-A browser-based fighter-jet flight and dogfight game over procedurally generated, eroded snowy mountains. Built with Three.js (r170, vendored). No build step and no dependencies.
+A browser-based fighter-jet flight and dogfight game over the Kargil Himalaya. Built with Three.js (r170, vendored). No build step and no dependencies.
 
 ## Run it
 
@@ -10,18 +10,30 @@ Requires [Node.js](https://nodejs.org) 16+ and a WebGL2 browser (Chrome or Edge 
 npm start          # or: node server.js 8080   (Windows: double-click start.bat)
 ```
 
-Then open http://localhost:8080 and press **FLY**.
+Then open http://localhost:8080, press any button, pick a map and a mode (Dogfight, Practice, Free Flight or Multiplayer) on the home screen, and take off. Add `?play&map=alps&mode=free` to the URL to skip the menus.
 
 ## Features
 
-- GPU-generated 24 km heightfield with hydraulic + thermal erosion, CDLOD terrain to ~120 km, scanned CC0 materials
+- 90 × 88 km Kargil Himalaya terrain with fine rock detail, rivers, snow line and long ridge shadows, CDLOD to ~120 km
+- Four more real-world maps: Swiss Alps (Matterhorn, Jungfrau), Grand Canyon (with the Colorado River), Patagonia (Fitz Roy, Cerro Torre) and Everest (Khumbu)
+- Procedural eroded Alps also available
 - Physically-based lighting, analytic sky and aerial perspective, volumetric-style clouds, bloom and colour grading
-- Flight model with lift/drag, stall, wave drag, afterburner and fly-by-wire G limiting
+- Arcade-physical flight model with induced drag, G limit, stall and high-G airbrake turns; assisted (lift-vector) or expert controls
 - Five camera modes: chase, cockpit, wide chase, orbit, flyby
 - Enemy fighters that hunt you: lead pursuit, overshoot/extend and defensive breaks, cannon bursts and rockets
 - Hull damage, kill tracking, radar, HUD threat warnings
 - Smoke plumes, exhaust trails, wingtip vortices, contrails, explosions
 - Controller support with haptics (including direct DualShock 4 rumble + light bar over WebHID)
+
+## Modes
+
+- **Dogfight**: three AI bandits hunt you and shoot back.
+- **Practice**: the bandits fly and dodge but never fire; unlimited ammo.
+- **Free Flight**: no enemies.
+- **Multiplayer**: dogfight other players in a room (pick a callsign and room code). The relay is built into `server.js`.
+  - Same computer: open a second window and join the same room.
+  - Same network: run `node server.js 8080 --lan`; others open the address it prints. Windows may ask to allow Node through the firewall.
+  - The server only relays messages and trusts each client to report its own hits, so play with people you know.
 
 ## Controls
 
@@ -36,13 +48,25 @@ Then open http://localhost:8080 and press **FLY**.
 | Bomb | B | B / Circle |
 | Camera | C or 1–5 | Y / Triangle |
 | Look around | Drag mouse or V | Right stick |
+| Standard / Expert controls | X | |
 | Link PS4 vibration · rumble test | K · T | Touchpad (test) |
-| Invert pitch · mute · pause · help | I · M · P · H | |
-| Respawn | Enter / Backspace | Options |
+| Pause menu (resume, restart, controls, quit to home) | Esc / P | Options |
+| Invert pitch · mute · help | I · M · H | |
+| Respawn | Enter / Backspace | Pause menu |
 
 ### PS4 controller vibration
 
 On Windows, Chrome's built-in gamepad vibration does not reach a DualShock 4 connected over Bluetooth. Press **K** (or click **LINK PS4 VIBRATION** on the start screen) and pick *Wireless Controller* once; the game then drives the motors and light bar directly over WebHID. The light bar shows hull health.
+
+## Adding a real-world map
+
+Regions live in `tools/terrain/regions.json` (crop box, outer box, optional river inflows). Download every 1x1 degree SRTM tile inside the outer box from `https://elevation-tiles-prod.s3.amazonaws.com/skadi/<N46>/<N46E007>.hgt.gz` into a folder, then:
+
+```bash
+node tools/terrain/build-region.mjs --region alps --src <folder with the .hgt.gz tiles>
+```
+
+This writes `assets/terrains/<region>/<region>-lo.stp` (~5 MB). Add an entry to `MAPS` in `src/ui/home.js` with its snow line, tree line and cloud height.
 
 ## Optional custom aircraft
 
@@ -62,3 +86,4 @@ soundFX/          engine, flyby and cannon sounds
 
 - [Three.js](https://threejs.org) — MIT, see `assets/vendor/three-r170/LICENSE`
 - Terrain scans from [Poly Haven](https://polyhaven.com) — CC0, see `assets/terrain/LICENSES.md`
+- Kargil terrain pack, ground textures, height function and flight physics from [Safed Sagar](https://github.com/2600th/oss-web-3d) by Pranshul Chandhok — MIT; elevation from NASA SRTM (public domain). See `assets/kargil/THIRD_PARTY.md`

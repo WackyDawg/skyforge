@@ -5,7 +5,7 @@ const PERIOD = 72000;
 const HALF = PERIOD / 2;
 const wrap = delta => delta - PERIOD * Math.floor((delta + HALF) / PERIOD);
 
-function makeClouds() {
+function makeClouds(baseAlt = 6900) {
   let seed = 4429;
   const random = () => ((seed = (16807 * seed) % 2147483647) / 2147483647);
   const clouds = [];
@@ -13,7 +13,7 @@ function makeClouds() {
   // world positions so a fly-by reveals parallax within each formation.
   for (let i = 0; i < 56; i++) {
     const x = (random() - .5) * PERIOD, z = (random() - .5) * PERIOD;
-    const base = 4800 + random() * 1750;
+    const base = baseAlt + random() * 1600;
     const width = 2900 + random() * 4100;
     const lobes = 2 + Math.floor(random() * 3);
     for (let j = 0; j < lobes; j++) {
@@ -32,16 +32,16 @@ function makeClouds() {
 }
 
 export class AlpineClouds {
-  static async create(scene, sunDir) {
+  static async create(scene, sunDir, baseAlt) {
     const atlas = await new THREE.TextureLoader().loadAsync(
       new URL('../assets/alpine-clouds.webp', import.meta.url).href
     );
     atlas.colorSpace = THREE.SRGBColorSpace;
-    return new AlpineClouds(scene, sunDir, atlas);
+    return new AlpineClouds(scene, sunDir, atlas, baseAlt);
   }
 
-  constructor(scene, sunDir, atlas) {
-    this.clouds = makeClouds();
+  constructor(scene, sunDir, atlas, baseAlt) {
+    this.clouds = makeClouds(baseAlt);
     this.order = this.clouds.map((_, i) => i);
     this.offsets = new Float32Array(this.clouds.length * 2);
     this.distances = new Float64Array(this.clouds.length);
@@ -70,8 +70,9 @@ export class AlpineClouds {
         attribute vec4 centerSize,shape;
         varying vec2 tileUV, localUV;
         varying vec3 wp;
-        varying float alpha, sunlight, below;
-        uniform vec3 uSunDir;
+        varying float alpha, sunlight, below, vFog, vGlow;
+        varying vec3 vAtmo;
+        ${ATMO_GLSL}
         void main(){
           vec3 toward=normalize(cameraPosition-centerSize.xyz);
           // World up keeps the flat cloud bases level when the aircraft rolls.
@@ -84,11 +85,24 @@ export class AlpineClouds {
           tileUV=.5*(vec2(mod(shape.y,2.),floor(shape.y*.5))+mix(vec2(.004),vec2(.996),sprite));
           float dist=length(cameraPosition-centerSize.xyz);
           float edge=max(abs(cameraPosition.x-centerSize.x),abs(cameraPosition.z-centerSize.z));
-          alpha=shape.w*smoothstep(.15*centerSize.w,.90*centerSize.w,dist)
+          // Lobes dissolve before the camera gets inside them: a lobe that fills
+          // the screen costs a full-screen blend on every layer behind it.
+          alpha=shape.w*smoothstep(.55*centerSize.w,1.25*centerSize.w,dist)
                        *(1.-smoothstep(30000.,36000.,edge));
           sunlight=dot(right,uSunDir)*position.x+dot(up,uSunDir)*position.y;
           below=clamp(-toward.y,0.,1.);
+          // Haze per vertex rather than per pixel (the sprites are smooth).
+          vec3 ray=wp-cameraPosition;
+          float rd=max(1.,length(ray));
+          vec3 dir=ray/rd;
+          vAtmo=atmo(dir);
+          vFog=fogAmount(cameraPosition,dir,rd);
+          vGlow=pow(max(dot(dir,uSunDir),0.),12.);
           gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+          // Faded-out lobes the camera is inside would still cover the
+          // screen; drop them before rasterising so flying through a cloud
+          // bank does not stall the GPU.
+          if(alpha<.002) gl_Position=vec4(0.,0.,2.,1.);
           #include <logdepthbuf_vertex>
         }`,
       fragmentShader: /* glsl */ `
@@ -97,23 +111,20 @@ export class AlpineClouds {
         uniform sampler2D atlas;
         varying vec2 tileUV,localUV;
         varying vec3 wp;
-        varying float alpha,sunlight,below;
-        ${ATMO_GLSL}
+        varying float alpha,sunlight,below,vFog,vGlow;
+        varying vec3 vAtmo;
         void main(){
           #include <logdepthbuf_fragment>
           vec4 vapor=texture2D(atlas,tileUV);
           vec2 edge=min(localUV,1.-localUV);
           float coverage=vapor.a*alpha*smoothstep(0.,.045,min(edge.x,edge.y));
           if(coverage<.003) discard;
-          vec3 ray=wp-cameraPosition;
-          float dist=max(1.,length(ray));
-          vec3 dir=ray/dist;
           float density=dot(vapor.rgb,vec3(.2126,.7152,.0722));
           vec3 shade=vec3(.40,.49,.65)*(1.-.24*below);
           vec3 direct=vec3(2.85,2.75,2.59)*(.88+.30*sunlight);
           vec3 light=mix(shade,direct,smoothstep(.14,.93,density));
-          light+=vec3(1.,.88,.74)*pow(max(dot(dir,uSunDir),0.),12.)*(1.-vapor.a)*.7;
-          gl_FragColor=vec4(mix(light,atmo(dir),fogAmount(cameraPosition,dir,dist)),coverage);
+          light+=vec3(1.,.88,.74)*vGlow*(1.-vapor.a)*.7;
+          gl_FragColor=vec4(mix(light,vAtmo,vFog),coverage);
         }`,
     });
     this.mesh = new THREE.Mesh(geometry, material);

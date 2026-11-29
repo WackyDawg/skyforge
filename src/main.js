@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { Terrain } from './terrain.js';
+import { Terrain as KargilTerrain } from './kargil/terrain.js';
+import { Terrain as AlpineTerrain } from './alpine-terrain.js';
+import { showHome, MAPS, MODES } from './ui/home.js';
+import { PauseMenu } from './ui/pause.js';
+import { loadSettings } from './ui/kit.js';
+import { Multiplayer } from './net/multiplayer.js';
 import { Sky } from './sky.js';
 import { AlpineClouds } from './alpine-clouds.js';
 import { Forest } from './trees.js';
@@ -22,10 +27,39 @@ import { GroundFires } from './smoke.js';
 import { createPost } from './post.js';
 
 const $ = (id) => document.getElementById(id);
-const status = (t) => { $('load-status').textContent = t; };
+let loadStep = 0;
+const status = (t) => {
+  $('load-status').textContent = t;
+  const bar = $('load-bar');
+  if (bar) bar.style.width = (t === 'Ready' ? 100 : Math.min(92, ++loadStep * 17)) + '%';
+};
+const TIPS = [
+  'Hold the airbrake while pulling for a high-G turn: nose rate now, speed later.',
+  'The engine is weaker in thin air. Dive to gain speed, climb to trade it back.',
+  'Bandits overshoot if you turn hard as they close. Reverse and take the shot.',
+  'GUNS! BREAK! means a bandit is lining up on you. Turn hard across its nose.',
+  'Press X in flight to switch between assisted and expert controls.',
+  'In Kargil, follow the Indus and Suru rivers through the gorges to stay under the ridgelines.',
+];
+function showLoader(cfg) {
+  const mode = MODES.find((m) => m.id === cfg.mode) || MODES[0];
+  $('load-art').style.backgroundImage = `url('${cfg.map.art}')`;
+  $('load-title').textContent = cfg.map.name;
+  $('load-mode').textContent = mode.title.toUpperCase() + ' · ' + cfg.map.eyebrow;
+  $('load-tip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  $('loader').classList.remove('ps-hidden');
+}
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-async function boot() {
+async function boot(cfg) {
+  const Terrain = cfg.map.terrain === 'alpine' ? AlpineTerrain : KargilTerrain;
+  // Modes: dogfight (AI bandits shoot), practice (AI bandits never shoot,
+  // unlimited ammo, no damage), free (no enemies), multiplayer (other players).
+  const mode = cfg.mode;
+  const aiBandits = mode === 'dogfight' || mode === 'practice';
+  const banditsShoot = mode === 'dogfight';
+  const practice = mode === 'practice';
+  const MODE_NAME = { dogfight: 'Dogfight', practice: 'Practice', free: 'Free Flight', multiplayer: 'Multiplayer' };
   const canvas = $('scene');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
   if (!renderer.capabilities.isWebGL2) throw new Error('WebGL2 is required.');
@@ -42,7 +76,7 @@ async function boot() {
 
   status('Forming the sky');
   await nextFrame();
-  const terrain = new Terrain(renderer, scene, sunDir);
+  const terrain = new Terrain(renderer, scene, sunDir, cfg.map.region);
   const terrainReady = terrain.generate();
   // Boot owns this promise and awaits it before any placement or physics.
   terrainReady.catch(() => {});
@@ -52,7 +86,7 @@ async function boot() {
 
   status('Seeding forests & clouds');
   await nextFrame();
-  const cloudsReady = AlpineClouds.create(scene, sunDir);
+  const cloudsReady = AlpineClouds.create(scene, sunDir, cfg.map.cloudBase ?? (cfg.map.terrain === 'alpine' ? 4800 : 6900));
   cloudsReady.catch(() => {});
   const forest = new Forest(scene, terrain);
 
@@ -85,6 +119,21 @@ async function boot() {
   const audio = new JetAudio();
   const weapons = new ArcadeWeapons(scene, jet, terrain, patrols, effects, audio);
   hud.weapons = weapons;
+  let mp = null, mpHit = null;
+  if (mode === 'multiplayer') {
+    mp = new Multiplayer(scene, fighterTemplate, { name: cfg.mp?.name || cfg.settings.callsign || 'Pilot', room: cfg.mp?.room || cfg.settings.room || 'ALPHA', map: cfg.map.id });
+    weapons.extraTargets = mp.meshes;
+    weapons.onFire = (origin, velocity) => mp.sendShot(origin, velocity);
+    weapons.onRemoteHit = (mesh) => mp.sendHit(mesh, 7);
+    mp.onHit = (dmg) => {
+      if (flight.crashed) return;
+      combat.health -= dmg;
+      combat.flash = 0.35;
+      mpHit = 'bullet';
+      if (combat.health <= 0) { combat.shotDown = true; flight.crashed = true; }
+    };
+    mp.onDown = (m) => { if (m.by && m.by === mp.myId) rumble.impulse(0.7, 0.5, 350); };
+  }
   const post = createPost(renderer, scene, camera);
   const trails = [new Ribbon(scene, { width: 0.12, life: 2.2 }), new Ribbon(scene, { width: 0.12, life: 2.2 })];
   const contrails = [new Ribbon(scene, { width: 0.7, life: 9, grow: 0.8, max: 200, color: new THREE.Color(1.4, 1.45, 1.55) }), new Ribbon(scene, { width: 0.7, life: 9, grow: 0.8, max: 200, color: new THREE.Color(1.4, 1.45, 1.55) })];
@@ -92,18 +141,21 @@ async function boot() {
   const lastNoz = [new THREE.Vector3(), new THREE.Vector3()]; let haveNoz = false;
   // spawn over a deep valley heading into the range
   const spawn = () => {
-    const p = new THREE.Vector3(1200, 0, 3000);
+    // multiplayer: everyone starts somewhere different
+    const cx = mp ? (Math.random() - 0.5) * 9000 : 0, cz = mp ? (Math.random() - 0.5) * 9000 : 0;
+    const p = new THREE.Vector3(1200 + cx, 0, 3000 + cz);
     let best = 1e9;
     for (let i = 0; i < 40; i++) {
-      const x = (i % 8 - 4) * 600, z = (Math.floor(i / 8) - 2) * 600 + 3000;
+      const x = cx + (i % 8 - 4) * 600, z = cz + (Math.floor(i / 8) - 2) * 600 + 3000;
       const h = terrain.getHeight(x, z);
       if (h < best) { best = h; p.set(x, 0, z); }
     }
     let maxAhead = 0;
     for (let d = 0; d < 6000; d += 150) maxAhead = Math.max(maxAhead, terrain.getHeight(p.x, p.z - d));
     p.y = Math.max(best + 900, Math.min(maxAhead + 250, best + 2600));
-    flight.reset(p, 0, 235);
+    flight.reset(p, mp ? Math.random() * Math.PI * 2 : 0, 235);
     patrols.reset(p, terrain);
+    if (!aiBandits) patrols.aircraft.forEach((a) => { a.visible = false; });
     weapons.reset();
     patrolFire.reset(p);
     rumble.stop();
@@ -121,7 +173,9 @@ async function boot() {
   const fires = new GroundFires(effects.smoke, effects.fire, terrain, flight.pos.clone(), 10);
   // pre-roll the plumes so they are fully formed at start
   for (let i = 0; i < 300; i++) { fires.update(0.15, flight.pos); effects.smoke.update(0.15, flight.pos, effects.wind); }
-  rig.setMode(1);
+  rig.setMode(cfg.settings.camera === 'chase' ? 0 : 1);
+  flight.mode = cfg.settings.controls === 'expert' ? 'expert' : 'standard';
+  input.invertPitch = !!cfg.settings.invert;
   jet.updateScreens(flight);
 
   const syncJet = () => { jet.group.position.copy(flight.pos); jet.group.quaternion.copy(flight.quat); };
@@ -140,16 +194,20 @@ async function boot() {
   renderer.setRenderTarget(null);
   post.render(0);
 
-  $('load-status').textContent = 'Ready';
+  status('Ready');
   $('start').classList.add('ready');
   let started = false;
+  const loadReady = true;
   const begin = () => {
     if (started) return;
     started = true;
     audio.start();
+    if (!cfg.settings.sound) $('mute').textContent = audio.toggleMute() ? 'SOUND OFF' : '';
     $('loader').classList.add('hide');
     setTimeout(() => $('loader').remove(), 900);
     $('help').classList.add('show');
+    if (practice) setTimeout(() => toast('Practice: bandits never shoot back · unlimited ammo'), 600);
+    if (mp) setTimeout(() => toast('Multiplayer room ' + mp.room + ' · callsign ' + mp.name), 600);
     setTimeout(() => $('help').classList.remove('show'), 9000);
   };
   $('start').addEventListener('click', begin);
@@ -169,7 +227,21 @@ async function boot() {
   });
 
   const clock = new THREE.Clock();
-  let time = 0, acc = 0, screenT = 0, paused = false;
+  let time = 0, acc = 0, screenT = 0, paused = false, pauseClosedAt = 0;
+  const pause = new PauseMenu({
+    title: cfg.map.name + ' · ' + MODE_NAME[mode] + (mp ? ' · Room ' + mp.room : ''),
+    sound: cfg.sound,
+    controlsLabel: () => (flight.mode === 'expert' ? 'Expert' : 'Standard'),
+    onResume: () => { paused = false; audio.setPaused(false); pauseClosedAt = performance.now(); },
+    onRestart: () => spawn(),
+    onToggleControls: () => flight.toggleMode(),
+    onQuit: () => { location.href = location.pathname; },
+  });
+  const openPause = () => {
+    if (!started || pause.isOpen || performance.now() - pauseClosedAt < 300) return;
+    paused = true; audio.setPaused(true); pause.open();
+  };
+  addEventListener('blur', openPause);
   const STEP = 1 / 120;
   const tipW = new THREE.Vector3(), nozW = new THREE.Vector3();
 
@@ -178,18 +250,20 @@ async function boot() {
     let dt = Math.min(clock.getDelta(), 0.05);
     const inp = input.poll();
 
-    if (started) {
+    if (!started && loadReady && inp.fire) begin();
+    if (started && !pause.isOpen) {
+      if (input.wasPressed('KeyP') || input.wasPressed('Escape')) openPause();
       if (input.wasPressed('KeyC')) rig.next();
       for (let i = 0; i < CAMERA_MODES.length; i++) if (input.wasPressed('Digit' + (i + 1))) rig.setMode(i);
       if (input.wasPressed('KeyH')) $('help').classList.toggle('show');
       if (input.wasPressed('KeyK')) rumble.linkPlayStation();
+      if (input.wasPressed('KeyX')) toast((flight.toggleMode() === 'expert' ? 'EXPERT controls (direct rates)' : 'STANDARD controls (assisted)'));
       if (input.wasPressed('KeyT')) {
         rumble.impulse(1, 1, 1000);
         toast(inp.gamepad ? 'Rumble test: ' + (inp.gamepad.vibrationActuator ? 'sent to ' + inp.gamepad.id.split(' (')[0] : 'no motors exposed') : 'Rumble test: no controller seen - press a pad button first');
       }
       if (input.wasPressed('KeyM')) $('mute').textContent = audio.toggleMute() ? 'SOUND OFF' : '';
       if (input.wasPressed('KeyI')) { input.invertPitch = !input.invertPitch; toast(input.invertPitch ? 'Pitch inverted' : 'Pitch normal'); }
-      if (input.wasPressed('KeyP')) { paused = !paused; audio.setPaused(paused); toast(paused ? 'Paused' : 'Resumed'); }
       if (input.wasPressed('Enter') || input.wasPressed('Backspace')) spawn();
     }
     if (paused || !started) dt = started ? 0 : dt * 0.25;
@@ -217,6 +291,7 @@ async function boot() {
       audio.boom();
       rumble.impulse(1, 1, 900);
       patrolFire.reset(flight.pos);
+      if (mp) mp.sendDown();
       flight.vel.set(0, 0, 0);
       $('crash').querySelector('div').firstChild.nodeValue = combat.shotDown ? 'SHOT DOWN' : 'AIRCRAFT LOST';
       $('crash').classList.add('show');
@@ -224,16 +299,19 @@ async function boot() {
     if (crashTimer >= 0) { crashTimer += dt; if (crashTimer > 6) spawn(); }
 
     syncJet();
-    if (started && !flight.crashed) patrols.update(dt, flight);
+    if (started && !flight.crashed && aiBandits) patrols.update(dt, flight);
+    if (mp) mp.update(dt, flight);
     combat.flash = Math.max(0, combat.flash - dt);
-    combat.kills = patrols.kills;
+    combat.kills = mp ? mp.kills : patrols.kills;
     if (patrols.kills > lastKills) { lastKills = patrols.kills; rumble.impulse(0.7, 0.5, 350); toast('SPLASH ONE  -  ' + patrols.kills + (patrols.kills === 1 ? ' kill' : ' kills')); }
     const bombsBefore = weapons.bombCount;
     if (started) weapons.update(dt, inp, flight);
+    if (practice) weapons.rounds = 240;   // unlimited ammo
     if (weapons.bombCount < bombsBefore) rumble.impulse(0.5, 0.2, 200);
     if (started && !paused && !flight.crashed) {
-      const hit = dt > 0 ? patrolFire.update(dt, flight) : null;
-      if (hit) {
+      let hit = dt > 0 && banditsShoot ? patrolFire.update(dt, flight) : null;
+      if (mpHit) { hit = hit || mpHit; mpHit = null; }
+      else if (hit) {
         combat.health -= hit === 'rocket' ? 34 : 7;
         combat.flash = 0.35;
         if (combat.health <= 0) { combat.shotDown = true; flight.crashed = true; }
@@ -259,7 +337,7 @@ async function boot() {
       const vort = THREE.MathUtils.smoothstep(flight.gLoad, 3.0, 6.5) * THREE.MathUtils.smoothstep(flight.speed, 100, 200);
       jet.tipR.getWorldPosition(tipW); trails[0].push(tipW, vort * 0.55, time);
       jet.tipL.getWorldPosition(tipW); trails[1].push(tipW, vort * 0.55, time);
-      const con = THREE.MathUtils.smoothstep(flight.altitude, 5200, 6500);
+      const con = THREE.MathUtils.smoothstep(flight.altitude, 8500, 10000);
       for (let i = 0; i < 2; i++) {
         nozW.set(i ? -0.68 : 0.68, 0, 14).applyQuaternion(flight.quat).add(flight.pos);
         contrails[i].push(nozW, con * 0.5, time);
@@ -306,11 +384,12 @@ async function boot() {
     post.render(time);
     hud.draw(dt, camera, flight, rig, rig.mode === 1 ? cockpitView : jet, { pullUp });
     if (started && !flight.crashed) {
-      drawRadar(hud, flight, patrols.aircraft, patrols.time, rig.mode === 1);
+      drawRadar(hud, flight, mp ? mp.meshes : patrols.aircraft, patrols.time, rig.mode === 1);
       drawWeaponHUD(hud, weapons);
-      drawCombatHUD(hud, combat, patrols.threat);
+      if (mode !== 'free') drawCombatHUD(hud, combat, aiBandits ? patrols.threat : 0);
+      if (mp) mp.drawHUD(hud, camera, flight);
     }
-    audio.update(flight, rig.mode === 1, pullUp, flight.crashed, time, camera, jet.group, patrols.aircraft, rig.mode === 4);
+    audio.update(flight, rig.mode === 1, pullUp, flight.crashed, time, camera, jet.group, mp ? mp.meshes : patrols.aircraft, rig.mode === 4);
     input.endFrame();
   }
   requestAnimationFrame(frame);
@@ -347,7 +426,23 @@ async function loadCustomModel(jet) {
   } catch (e) { console.warn('Custom model not loaded:', e); }
 }
 
-boot().catch((e) => {
+async function start() {
+  const q = new URLSearchParams(location.search);
+  let cfg;
+  if (q.has('play') || q.has('terrain')) {
+    // Dev shortcut: ?play[&map=alps][&mode=free] (or the old ?terrain=alpine) skips the home screen.
+    const s = loadSettings();
+    const id = q.get('map') || (q.get('terrain') === 'alpine' ? 'alps' : s.map);
+    const map = MAPS.find((m) => m.id === id && m.kind === 'map') || MAPS[0];
+    cfg = { map, mode: q.get('mode') || s.mode, settings: s, sound: null };
+  } else {
+    cfg = await showHome();
+  }
+  showLoader(cfg);
+  await boot(cfg);
+}
+start().catch((e) => {
   console.error(e);
+  $('loader').classList.remove('ps-hidden');
   $('load-status').textContent = 'Error: ' + e.message;
 });

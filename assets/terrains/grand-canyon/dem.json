@@ -1,0 +1,73 @@
+{
+  "id": "grand-canyon-srtm1",
+  "name": "Grand Canyon",
+  "resolution": 2049,
+  "geographicBounds": {
+    "west": -112.65,
+    "east": -111.75,
+    "south": 35.85,
+    "north": 36.45
+  },
+  "worldSize": [
+    80899.34592470563,
+    66344.40000000015
+  ],
+  "worldBounds": {
+    "minX": -40449.672962352815,
+    "maxX": 40449.672962352815,
+    "minZ": -33172.20000000008,
+    "maxZ": 33172.20000000008
+  },
+  "cellMetres": [
+    39.50163375229767,
+    32.394726562500075
+  ],
+  "heightMin": 565,
+  "heightMax": 2807,
+  "voidsFilled": 0,
+  "packs": [
+    {
+      "id": "lo",
+      "file": "grand-canyon-lo.stp",
+      "bytes": 4372694,
+      "resolution": 2049,
+      "cellMetres": [
+        39.50163375229767,
+        32.394726562500075
+      ],
+      "heightMin": 565,
+      "heightMax": 2807,
+      "sha256": "74d3337f1d57c23b0c8ad37b142aba9fd2c6b05172e471730a7595a2bec31d11"
+    }
+  ],
+  "rivers": {
+    "thresholdKm2": 28,
+    "polylines": 53,
+    "lengthKm": 674,
+    "inflows": [
+      {
+        "name": "Colorado",
+        "lon": -111.8385,
+        "lat": 36.45,
+        "areaKm2": 280000,
+        "height": 870
+      }
+    ],
+    "landmarks": [
+      {
+        "name": "Phantom Ranch (Colorado)",
+        "lon": -112.095,
+        "lat": 36.105,
+        "catchmentKm2": 281265,
+        "widthM": 85
+      }
+    ]
+  },
+  "attribution": "SRTM 1-arcsecond via Mapzen terrain tiles (AWS Open Data); courtesy USGS/NASA.",
+  "sources": [
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N35/N35W113.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N35/N35W112.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N36/N36W113.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N36/N36W112.hgt.gz"
+  ]
+}

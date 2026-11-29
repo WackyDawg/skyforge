@@ -88,7 +88,7 @@ export class Input {
       out.fire ||= b(0) > .5;
       edge(1, 'KeyB');
       out.dropBomb ||= this.wasPressed('KeyB');
-      edge(3, 'KeyC'); edge(9, 'Enter'); edge(8, 'KeyH'); edge(17, 'KeyT');
+      edge(3, 'KeyC'); edge(9, 'Escape'); edge(8, 'KeyH'); edge(17, 'KeyT');
       break;
     }
     return out;

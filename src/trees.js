@@ -77,8 +77,13 @@ export class Forest {
         const x = (gx + hash(gx, gz, k * 13 + 2)) * CELL;
         const z = (gz + hash(gx, gz, k * 13 + 3)) * CELL;
         const h = t.getHeight(x, z);
-        const line = 900 + hash(gx, gz, k * 13 + 4) * 250;
-        if (h > line) continue;
+        if (t.riverEdge) {
+          // Himalaya: only poplar / willow along the rivers in the valleys.
+          if (h > (t.treeLine ?? 3700) || t.riverEdge(x, z) > 60 + hash(gx, gz, k * 13 + 4) * 160) continue;
+        } else {
+          const line = 900 + hash(gx, gz, k * 13 + 4) * 250;
+          if (h > line) continue;
+        }
         if (t.getSlope(x, z) > 0.22) continue;
         const sc = 1.3 + hash(gx, gz, k * 13 + 5) * 2.0;
         this._p.set(x, h - 0.5, z);

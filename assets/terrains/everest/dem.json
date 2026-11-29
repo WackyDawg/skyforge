@@ -1,0 +1,63 @@
+{
+  "id": "everest-srtm1",
+  "name": "Everest",
+  "resolution": 2049,
+  "geographicBounds": {
+    "west": 86.45,
+    "east": 86.99,
+    "south": 27.62,
+    "north": 28.25
+  },
+  "worldSize": [
+    53108.43389095064,
+    69661.6199999999
+  ],
+  "worldBounds": {
+    "minX": -26554.21694547532,
+    "maxX": 26554.21694547532,
+    "minZ": -34830.80999999995,
+    "maxZ": 34830.80999999995
+  },
+  "cellMetres": [
+    25.931852485815742,
+    34.01446289062495
+  ],
+  "heightMin": 1619,
+  "heightMax": 8748,
+  "voidsFilled": 0,
+  "packs": [
+    {
+      "id": "lo",
+      "file": "everest-lo.stp",
+      "bytes": 5386270,
+      "resolution": 2049,
+      "cellMetres": [
+        25.931852485815742,
+        34.01446289062495
+      ],
+      "heightMin": 1619,
+      "heightMax": 8748,
+      "sha256": "0b44a8742b3292508b5f86c6be09050f96e92ecfdb0a989914fbd1251a70b5bc"
+    }
+  ],
+  "rivers": {
+    "thresholdKm2": 28,
+    "polylines": 41,
+    "lengthKm": 405,
+    "inflows": [],
+    "landmarks": [
+      {
+        "name": "Namche Bazaar (Dudh Koshi)",
+        "lon": 86.713,
+        "lat": 27.805,
+        "catchmentKm2": 1131,
+        "widthM": 49
+      }
+    ]
+  },
+  "attribution": "SRTM 1-arcsecond via Mapzen terrain tiles (AWS Open Data); courtesy USGS/NASA.",
+  "sources": [
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N27/N27E086.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N28/N28E086.hgt.gz"
+  ]
+}

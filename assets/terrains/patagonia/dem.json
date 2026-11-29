@@ -1,0 +1,65 @@
+{
+  "id": "patagonia-srtm1",
+  "name": "Patagonia",
+  "resolution": 2049,
+  "geographicBounds": {
+    "west": -73.45,
+    "east": -72.55,
+    "south": -49.75,
+    "north": -48.95
+  },
+  "worldSize": [
+    65266.12593269263,
+    88459.19999999969
+  ],
+  "worldBounds": {
+    "minX": -32633.062966346315,
+    "maxX": 32633.062966346315,
+    "minZ": -44229.599999999846,
+    "maxZ": 44229.599999999846
+  },
+  "cellMetres": [
+    31.868225553072573,
+    43.19296874999985
+  ],
+  "heightMin": 239,
+  "heightMax": 3476,
+  "voidsFilled": 0,
+  "packs": [
+    {
+      "id": "lo",
+      "file": "patagonia-lo.stp",
+      "bytes": 3974294,
+      "resolution": 2049,
+      "cellMetres": [
+        31.868225553072573,
+        43.19296874999985
+      ],
+      "heightMin": 239,
+      "heightMax": 3476,
+      "sha256": "f3e7448d3a71601813918e389186cf7c53c6d470c4c21a0944dd090f67f8506c"
+    }
+  ],
+  "rivers": {
+    "thresholdKm2": 28,
+    "polylines": 58,
+    "lengthKm": 878,
+    "inflows": [],
+    "landmarks": [
+      {
+        "name": "El Chalten (Rio de las Vueltas)",
+        "lon": -72.886,
+        "lat": -49.331,
+        "catchmentKm2": 1026,
+        "widthM": 48
+      }
+    ]
+  },
+  "attribution": "SRTM 1-arcsecond via Mapzen terrain tiles (AWS Open Data); courtesy USGS/NASA.",
+  "sources": [
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/S50/S50W074.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/S50/S50W073.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/S49/S49W074.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/S49/S49W073.hgt.gz"
+  ]
+}

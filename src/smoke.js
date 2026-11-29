@@ -141,7 +141,7 @@ export class GroundFires {
     while (this.sites.length < count && tries++ < 4000) {
       const x = center.x + (rnd() - 0.5) * 14000, z = center.z - rnd() * 16000 + 2000;
       const h = terrain.getHeight(x, z);
-      if (h > 1100 || terrain.getSlope(x, z) > 0.12) continue;
+      if (h > (terrain.treeLine ?? 1100) || terrain.getSlope(x, z) > 0.12) continue;
       if (this.sites.some((s) => Math.hypot(s.x - x, s.z - z) < 1200)) continue;
       this.sites.push({ x, z, y: h, rate: 6 + rnd() * 4, acc: rnd(), big: 0.7 + rnd() * 0.8 });
     }

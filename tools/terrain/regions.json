@@ -1,0 +1,41 @@
+{
+  "alps": {
+    "name": "Swiss Alps",
+    "bounds": { "west": 7.45, "east": 8.35, "south": 45.85, "north": 46.65 },
+    "outer": { "west": 7, "east": 9, "south": 45, "north": 47 },
+    "inflows": [],
+    "landmarks": [
+      { "name": "Zermatt (Mattervispa)", "lon": 7.749, "lat": 46.02 },
+      { "name": "Visp (Rhone)", "lon": 7.882, "lat": 46.294 }
+    ]
+  },
+  "grand-canyon": {
+    "name": "Grand Canyon",
+    "bounds": { "west": -112.65, "east": -111.75, "south": 35.85, "north": 36.45 },
+    "outer": { "west": -113, "east": -111, "south": 35, "north": 37 },
+    "inflows": [
+      { "name": "Colorado", "lon": -111.85, "lat": 36.45, "area": 280000, "search": 15000 }
+    ],
+    "landmarks": [
+      { "name": "Phantom Ranch (Colorado)", "lon": -112.095, "lat": 36.105 }
+    ]
+  },
+  "patagonia": {
+    "name": "Patagonia",
+    "bounds": { "west": -73.45, "east": -72.55, "south": -49.75, "north": -48.95 },
+    "outer": { "west": -74, "east": -72, "south": -50, "north": -48 },
+    "inflows": [],
+    "landmarks": [
+      { "name": "El Chalten (Rio de las Vueltas)", "lon": -72.886, "lat": -49.331 }
+    ]
+  },
+  "everest": {
+    "name": "Everest",
+    "bounds": { "west": 86.45, "east": 86.99, "south": 27.62, "north": 28.25 },
+    "outer": { "west": 86, "east": 87, "south": 27, "north": 29 },
+    "inflows": [],
+    "landmarks": [
+      { "name": "Namche Bazaar (Dudh Koshi)", "lon": 86.713, "lat": 27.805 }
+    ]
+  }
+}

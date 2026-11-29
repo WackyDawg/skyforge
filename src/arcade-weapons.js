@@ -84,6 +84,7 @@ export class ArcadeWeapons {
     this.rounds--;
     this.fireTime = .12;
     this.audio.cannon();
+    this.onFire?.(shot.body.position, shot.velocity);
   }
 
   drop(flight) {
@@ -112,7 +113,8 @@ export class ArcadeWeapons {
       first = THREE.MathUtils.clamp(clearance / Math.max(.001, clearance + floor - next.y), 0, 1);
     }
     const lengthSq = delta.lengthSq();
-    for (const plane of this.patrols.aircraft) {
+    const targets = this.extraTargets ? this.patrols.aircraft.concat(this.extraTargets) : this.patrols.aircraft;
+    for (const plane of targets) {
       if (!plane.visible) continue;
       offset.subVectors(plane.position, pos);
       const along = offset.dot(delta) / lengthSq;
@@ -126,7 +128,13 @@ export class ArcadeWeapons {
       }
     }
     if (first <= 1) {
-      if (target) {
+      if (target && target.userData.remote) {
+        // another player's jet: they apply the damage
+        this.onRemoteHit?.(target);
+        this.effects.fire.add({ pos: pos.clone().addScaledVector(delta, first), vel: new THREE.Vector3(0, 4, 0), age: 0,
+          life: .2, size: 5, col: new THREE.Color(), alpha: 1, seed: Math.random() });
+        this.hitTime = .45;
+      } else if (target) {
         target.visible = false;
         this.effects.explode(target.position, still);
         this.hitTime = .45;

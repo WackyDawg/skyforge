@@ -1,0 +1,72 @@
+{
+  "id": "alps-srtm1",
+  "name": "Swiss Alps",
+  "resolution": 2049,
+  "geographicBounds": {
+    "west": 7.45,
+    "east": 8.35,
+    "south": 45.85,
+    "north": 46.65
+  },
+  "worldSize": [
+    69281.31003271397,
+    88459.19999999969
+  ],
+  "worldBounds": {
+    "minX": -34640.655016356985,
+    "maxX": 34640.655016356985,
+    "minZ": -44229.599999999846,
+    "maxZ": 44229.599999999846
+  },
+  "cellMetres": [
+    33.82876466441112,
+    43.19296874999985
+  ],
+  "heightMin": 204,
+  "heightMax": 4541,
+  "voidsFilled": 0,
+  "packs": [
+    {
+      "id": "lo",
+      "file": "alps-lo.stp",
+      "bytes": 4963823,
+      "resolution": 2049,
+      "cellMetres": [
+        33.82876466441112,
+        43.19296874999985
+      ],
+      "heightMin": 204,
+      "heightMax": 4541,
+      "sha256": "53e9d5ebcd3c9269ba3843b848004db298fbb5f34c576d34efa2191f606d557e"
+    }
+  ],
+  "rivers": {
+    "thresholdKm2": 28,
+    "polylines": 60,
+    "lengthKm": 693,
+    "inflows": [],
+    "landmarks": [
+      {
+        "name": "Zermatt (Mattervispa)",
+        "lon": 7.749,
+        "lat": 46.02,
+        "catchmentKm2": 242,
+        "widthM": 39
+      },
+      {
+        "name": "Visp (Rhone)",
+        "lon": 7.882,
+        "lat": 46.294,
+        "catchmentKm2": 1707,
+        "widthM": 51
+      }
+    ]
+  },
+  "attribution": "SRTM 1-arcsecond via Mapzen terrain tiles (AWS Open Data); courtesy USGS/NASA.",
+  "sources": [
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N45/N45E007.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N45/N45E008.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N46/N46E007.hgt.gz",
+    "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N46/N46E008.hgt.gz"
+  ]
+}

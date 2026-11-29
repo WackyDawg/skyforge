@@ -3,9 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Skyforge Flight Test</title>
+  <title>Skyforge</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="./src/ui/home.css" rel="stylesheet" />
   <style>
     :root { --fg: #e9f3ff; --dim: rgba(233,243,255,.55); --accent: #78dcff; --bg: #05080c; }
     * { box-sizing: border-box; }
@@ -65,19 +67,22 @@
       <tr><td>Left click / <kbd>J</kbd></td><td>Fire cannon (hold)</td></tr>
       <tr><td><kbd>B</kbd></td><td>Drop one bomb</td></tr>
       <tr><td><kbd>Enter</kbd></td><td>Respawn</td></tr>
+      <tr><td><kbd>X</kbd></td><td>Standard (assisted) / Expert controls</td></tr>
       <tr><td><kbd>K</kbd> <kbd>T</kbd></td><td>Link PS4 vibration · rumble test</td></tr>
-      <tr><td><kbd>I</kbd> <kbd>M</kbd> <kbd>P</kbd> <kbd>H</kbd></td><td>Invert pitch · mute · pause · help</td></tr>
+      <tr><td><kbd>I</kbd> <kbd>M</kbd> <kbd>H</kbd></td><td>Invert pitch · mute · help</td></tr>
+      <tr><td><kbd>Esc</kbd> / <kbd>P</kbd></td><td>Pause menu (Options on a controller)</td></tr>
       <tr><td>Gamepad</td><td>Sticks fly/look, triggers throttle (full RT for afterburner), bumpers yaw, A cannon, B bomb, Y camera</td></tr>
     </table>
   </div>
-  <div id="loader">
-    <div class="card">
-      <h1 class="title">SKYFORGE</h1>
-      <div class="sub">ALPINE FLIGHT TEST</div>
-      <div id="load-status">Loading engine</div>
-      <button id="start">FLY</button>
-      <div><button id="link-ds4" style="margin-top:14px;padding:8px 18px;font:600 13px 'Rajdhani',sans-serif;letter-spacing:.2em;color:var(--fg);background:transparent;border:1px solid rgba(233,243,255,.35);cursor:pointer">LINK PS4 VIBRATION</button></div>
-      <div class="hint">Best with a dedicated GPU · Chrome / Edge / Firefox</div>
+  <div id="loader" class="ps-loader ps-hidden">
+    <div class="ps-bg"><div class="ps-bg-img" id="load-art"></div><div class="ps-bg-shade"></div></div>
+    <div class="ps-load-panel">
+      <div class="ps-load-mode" id="load-mode"></div>
+      <h1 class="ps-load-title" id="load-title"></h1>
+      <div id="load-status">Loading</div>
+      <div class="ps-load-bar"><i id="load-bar"></i></div>
+      <button id="start"><svg class="ps-glyph" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="none" stroke="#0b0d12" stroke-width="1.4"/><path d="M7.6 7.6l8.8 8.8M16.4 7.6l-8.8 8.8" stroke="#3b6cf0" stroke-width="2.2" stroke-linecap="round"/></svg>Take off</button>
+      <div class="ps-load-tip" id="load-tip"></div>
     </div>
   </div>
   <script type="module" src="./src/main.js"></script>
