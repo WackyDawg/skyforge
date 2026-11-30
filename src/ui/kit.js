@@ -20,7 +20,7 @@ export const ICON = {
 
 // ------------------------------------------------------------ settings
 const KEY = 'skyforge.settings.v1';
-export const DEFAULTS = { controls: 'standard', invert: false, sound: true, camera: 'cockpit', map: 'kargil', mode: 'dogfight', callsign: '', room: 'ALPHA' };
+export const DEFAULTS = { controls: 'standard', invert: false, sound: true, camera: 'cockpit', map: 'kargil', mode: 'dogfight', callsign: '', room: 'ALPHA', graphics: 'auto' };
 export function loadSettings() {
   let s;
   try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { s = { ...DEFAULTS }; }

@@ -55,6 +55,14 @@ Then open http://localhost:8080, press any button, pick a map and a mode (Dogfig
 
 On touchscreens, drag on the left to steer. Hold Boost or Brake to change power. Expert mode also exposes a throttle slider.
 
+### Graphics quality (low-end laptops)
+
+**Settings → Graphics quality** offers Auto, Low, Medium and High. Auto reads the GPU name: Intel UHD / HD Graphics (for example a Core i3-1315U laptop with 8 GB RAM) gets **Low**, Iris Xe / Arc and other integrated GPUs get **Medium**, dedicated GPUs get **High**.
+
+Low renders at a reduced resolution without MSAA or bloom, uses smaller hard-edged shadows, shorter terrain detail range, half the cloud banks and fewer trees. On every preset the render resolution also adapts while flying to hold roughly 30 fps (55 on High). Force a preset with `?gfx=low|medium|high` in the URL; the chosen tier is shown in a toast at take-off and logged to the console.
+
+Tips for 8 GB laptops: plug in the charger, close other browser tabs, and make sure Chrome uses hardware acceleration.
+
 ### PS4 controller vibration
 
 On Windows, Chrome's built-in gamepad vibration does not reach a DualShock 4 connected over Bluetooth. Press **K** (or click **LINK PS4 VIBRATION** on the start screen) and pick *Wireless Controller* once; the game then drives the motors and light bar directly over WebHID. The light bar shows hull health.

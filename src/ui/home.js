@@ -79,6 +79,7 @@ const SETTINGS_ROWS = [
   { key: 'invert', name: 'Invert pitch', help: 'Push forward to climb.', values: [[false, 'Off'], [true, 'On']] },
   { key: 'sound', name: 'Sound', help: 'Engine, cannon and menu sounds.', values: [[true, 'On'], [false, 'Off']] },
   { key: 'camera', name: 'Starting camera', help: 'Change it in flight with C or 1-5 (Triangle on a controller).', values: [['cockpit', 'Cockpit'], ['chase', 'Chase']] },
+  { key: 'graphics', name: 'Graphics quality', help: 'Auto picks Low for Intel UHD laptops (e.g. Core i3-1315U), Medium for Iris Xe. Resolution also adapts while flying.', values: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] },
   { key: 'ds4', name: 'PS4 controller vibration', help: 'Chrome / Edge: pick "Wireless Controller" once. Needs a mouse click.', action: true },
 ];
 

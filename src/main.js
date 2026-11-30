@@ -28,6 +28,7 @@ import { Effects } from './effects.js';
 import { JetAudio } from './audio.js';
 import { GroundFires } from './smoke.js';
 import { createPost } from './post.js';
+import { resolveGraphics, DynamicResolution } from './graphics.js';
 
 const $ = (id) => document.getElementById(id);
 let loadStep = 0;
@@ -64,14 +65,16 @@ async function boot(cfg) {
   const practice = mode === 'practice';
   const MODE_NAME = { dogfight: 'Dogfight', practice: 'Practice', free: 'Free Flight', multiplayer: 'Multiplayer' };
   const canvas = $('scene');
+  const gfx = resolveGraphics(cfg.settings?.graphics);
+  console.info('[graphics]', gfx.tier, gfx.auto ? '(auto)' : '', gfx.gpu);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
   if (!renderer.capabilities.isWebGL2) throw new Error('WebGL2 is required.');
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, gfx.pixelRatio) * gfx.scale[1]);
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = gfx.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.05, 250000);
@@ -79,7 +82,7 @@ async function boot(cfg) {
 
   status('Forming the sky');
   await nextFrame();
-  const terrain = new Terrain(renderer, scene, sunDir, cfg.map.region);
+  const terrain = new Terrain(renderer, scene, sunDir, cfg.map.region, gfx);
   const terrainReady = terrain.generate();
   // Boot owns this promise and awaits it before any placement or physics.
   terrainReady.catch(() => {});
@@ -89,9 +92,9 @@ async function boot(cfg) {
 
   status('Seeding forests & clouds');
   await nextFrame();
-  const cloudsReady = AlpineClouds.create(scene, sunDir, cfg.map.cloudBase ?? (cfg.map.terrain === 'alpine' ? 4800 : 6900));
+  const cloudsReady = AlpineClouds.create(scene, sunDir, cfg.map.cloudBase ?? (cfg.map.terrain === 'alpine' ? 4800 : 6900), gfx.clouds);
   cloudsReady.catch(() => {});
-  const forest = new Forest(scene, terrain);
+  const forest = new Forest(scene, terrain, gfx.trees);
 
   status('Assembling aircraft');
   await nextFrame();
@@ -104,7 +107,7 @@ async function boot(cfg) {
   // sun light with a tight shadow frustum that follows the jet
   const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.93, 0.84), 3.4 * Math.PI);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(gfx.shadowMap, gfx.shadowMap);
   const sc = sun.shadow.camera;
   sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 400;
   sun.shadow.bias = -0.0004;
@@ -138,7 +141,12 @@ async function boot(cfg) {
     };
     mp.onDown = (m) => { if (m.by && m.by === mp.myId) rumble.impulse(0.7, 0.5, 350); };
   }
-  const post = createPost(renderer, scene, camera);
+  const post = createPost(renderer, scene, camera, gfx);
+  const dynres = new DynamicResolution(gfx, (pr) => {
+    renderer.setPixelRatio(pr);
+    renderer.setSize(innerWidth, innerHeight);
+    post.resize(innerWidth, innerHeight, pr);
+  });
   const screenState = new ScreenState();
   const vapour = new AirframeVapour(scene, jet);
 
@@ -214,6 +222,7 @@ async function boot(cfg) {
     setTimeout(() => $('loader').remove(), 900);
     $('help').classList.add('show');
     if (practice) setTimeout(() => toast('Practice: bandits never shoot back · unlimited ammo'), 600);
+    setTimeout(() => toast('Graphics: ' + gfx.label + (gfx.auto ? ' (auto)' : '')), practice || mp ? 2200 : 600);
     if (mp) setTimeout(() => toast('Multiplayer room ' + mp.room + ' · callsign ' + mp.name), 600);
     setTimeout(() => $('help').classList.remove('show'), 9000);
   };
@@ -229,8 +238,9 @@ async function boot(cfg) {
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(dynres.pixelRatio);
     renderer.setSize(innerWidth, innerHeight);
-    post.resize(innerWidth, innerHeight);
+    post.resize(innerWidth, innerHeight, dynres.pixelRatio);
   });
 
   const clock = new THREE.Clock();
@@ -255,7 +265,9 @@ async function boot(cfg) {
 
   function frame() {
     requestAnimationFrame(frame);
-    let dt = Math.min(clock.getDelta(), 0.05);
+    const rawDt = clock.getDelta();
+    if (started) dynres.update(rawDt);
+    let dt = Math.min(rawDt, 0.05);
     const inp = input.poll();
     if (started && !paused) touch?.apply(inp, input.pressed, flight.mode === 'expert');
     if (touch?.axes && input.invertPitch) inp.pitch *= -1;
@@ -394,7 +406,7 @@ async function boot(cfg) {
     const el = $('toast'); el.textContent = msg; el.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 1400);
   }
-  window.__game = { flight, rig, terrain, jet, renderer, scene, camera, patrols, combat, rumble };
+  window.__game = { gfx, dynres, flight, rig, terrain, jet, renderer, scene, camera, patrols, combat, rumble };
 }
 
 // Optional high-detail model: drop assets/jet.glb (+ optional assets/jet.json {"rotationY":deg,"length":m,"offset":[x,y,z]}).

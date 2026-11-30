@@ -189,8 +189,10 @@ async function loadLayers(renderer, size = 1024) {
 }
 
 export class Terrain {
-  constructor(renderer, scene, sunDir, region = KARGIL) {
+  constructor(renderer, scene, sunDir, region = KARGIL, gfx = {}) {
     this.region = { ...KARGIL, ...region };
+    // How far out each detail level reaches; lower = fewer patches (faster).
+    this.lodK = gfx.lod ?? 4.5;
     this.treeLine = this.region.treeLine;
     this.renderer = renderer;
     this.scene = scene;
@@ -345,7 +347,7 @@ export class Terrain {
         void main(){
           float spacing = patchOriginStep.z;
           vec2 p = patchOriginStep.xy + position.xz * spacing;
-          float range = ${f(PATCH)} * 4.5 * spacing;
+          float range = ${f(PATCH)} * ${f(this.lodK)} * spacing;
           float morph = smoothstep(.86 * range, range, min(length(p - eyeXZ), length(p - aircraftXZ)));
           vec2 parent = floor(p / (2. * spacing)) * (2. * spacing);
           float base, amp;
@@ -657,7 +659,7 @@ export class Terrain {
         }
         if (!this.frustum.intersectsBox(this.box)) return;
       }
-      const half = width / 2, childRange = half * 4.5;
+      const half = width / 2, childRange = half * this.lodK;
       const ax = Math.max(px - aircraft.x, 0, aircraft.x - px - width);
       const az = Math.max(pz - aircraft.z, 0, aircraft.z - pz - width);
       if (step > NEAR_STEP && Math.min(distance2, ax * ax + az * az) < childRange * childRange) {

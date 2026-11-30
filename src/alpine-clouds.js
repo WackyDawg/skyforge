@@ -5,13 +5,13 @@ const PERIOD = 72000;
 const HALF = PERIOD / 2;
 const wrap = delta => delta - PERIOD * Math.floor((delta + HALF) / PERIOD);
 
-function makeClouds(baseAlt = 6900) {
+function makeClouds(baseAlt = 6900, banks = 56) {
   let seed = 4429;
   const random = () => ((seed = (16807 * seed) % 2147483647) / 2147483647);
   const clouds = [];
   // Broken banks leave windows of clear sky. Nearby lobes occupy different
   // world positions so a fly-by reveals parallax within each formation.
-  for (let i = 0; i < 56; i++) {
+  for (let i = 0; i < banks; i++) {
     const x = (random() - .5) * PERIOD, z = (random() - .5) * PERIOD;
     const base = baseAlt + random() * 1600;
     const width = 2900 + random() * 4100;
@@ -32,16 +32,16 @@ function makeClouds(baseAlt = 6900) {
 }
 
 export class AlpineClouds {
-  static async create(scene, sunDir, baseAlt) {
+  static async create(scene, sunDir, baseAlt, amount = 1) {
     const atlas = await new THREE.TextureLoader().loadAsync(
       new URL('../assets/alpine-clouds.webp', import.meta.url).href
     );
     atlas.colorSpace = THREE.SRGBColorSpace;
-    return new AlpineClouds(scene, sunDir, atlas, baseAlt);
+    return new AlpineClouds(scene, sunDir, atlas, baseAlt, amount);
   }
 
-  constructor(scene, sunDir, atlas, baseAlt) {
-    this.clouds = makeClouds(baseAlt);
+  constructor(scene, sunDir, atlas, baseAlt, amount = 1) {
+    this.clouds = makeClouds(baseAlt, Math.max(8, Math.round(56 * amount)));
     this.order = this.clouds.map((_, i) => i);
     this.offsets = new Float32Array(this.clouds.length * 2);
     this.distances = new Float64Array(this.clouds.length);

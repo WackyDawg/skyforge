@@ -40,9 +40,10 @@ function treeGeometry() {
 }
 
 export class Forest {
-  constructor(scene, terrain) {
+  constructor(scene, terrain, density = 1) {
     this.terrain = terrain;
-    const max = (2 * RADIUS + 1) ** 2 * PER_CELL;
+    this.perCell = Math.max(1, Math.round(PER_CELL * density));
+    const max = (2 * RADIUS + 1) ** 2 * this.perCell;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
     this.mesh = new THREE.InstancedMesh(treeGeometry(), mat, max);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -72,7 +73,7 @@ export class Forest {
       const gx = cx + i, gz = cz + j;
       // patchy density per cell
       const dens = hash(gx >> 2, gz >> 2, 7) * 0.6 + hash(gx, gz, 3) * 0.4;
-      for (let k = 0; k < PER_CELL; k++) {
+      for (let k = 0; k < this.perCell; k++) {
         if (hash(gx, gz, k * 13 + 1) > dens) continue;
         const x = (gx + hash(gx, gz, k * 13 + 2)) * CELL;
         const z = (gz + hash(gx, gz, k * 13 + 3)) * CELL;

@@ -36,12 +36,13 @@ const GradeShader = {
     }`,
 };
 
-export function createPost(renderer, scene, camera) {
+export function createPost(renderer, scene, camera, gfx = {}) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: gfx.msaa ?? 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.32, 0.55, 3.2);
+  bloom.enabled = gfx.bloom ?? true;
   composer.addPass(bloom);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
@@ -55,7 +56,8 @@ export function createPost(renderer, scene, camera) {
       grade.uniforms.uRes.value.set(size.x, size.y);
       composer.render();
     },
-    resize(w, h) {
+    resize(w, h, pixelRatio) {
+      if (pixelRatio) composer.setPixelRatio(pixelRatio);
       composer.setSize(w, h);
       renderer.getDrawingBufferSize(size);
     },
