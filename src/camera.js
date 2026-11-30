@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chaseDistance, fovTarget, machCrossing, springStep } from './oss-flight/flightVisuals.js';
 
 export const CAMERA_MODES = ['Chase', 'Cockpit', 'Wide Chase', 'Orbit', 'Flyby'];
 
@@ -22,6 +23,21 @@ export class CameraRig {
     this.shakeT = 0;
     this.fov = 65;
     this.zoom = 1;
+    this.lens = {x: 0, v: 0};
+    this.gSpring = {x: 0, v: 0};
+    this.thrustSpring = {x: 0, v: 0};
+    this.machState = {};
+    this.resetMotion();
+  }
+
+  resetMotion() {
+    this.lens.x = this.lens.v = this.gSpring.x = this.gSpring.v = 0;
+    this.thrustSpring.x = this.thrustSpring.v = 0;
+    this.previousSpeed = this.flight.speed;
+    this.wasLit = this.flight.afterburner;
+    this.reheatFov = this.wasLit ? 1 : 0;
+    this.machState.above = this.flight.mach >= 1;
+    this.lagQuat.copy(this.flight.quat);
   }
 
   setMode(i) {
@@ -76,14 +92,26 @@ export class CameraRig {
     const shakeQ = new THREE.Quaternion().setFromEuler(shake);
 
     let targetFov = 65;
-    const speedFov = THREE.MathUtils.smoothstep(f.speed, 150, 500) * 8;
+    if (dt > 0 && !f.crashed) {
+      const crossing = machCrossing(this.machState, f.mach);
+      if (crossing) this.lens.v += crossing > 0 ? -38 : 22;
+      if (f.afterburner && !this.wasLit) this.lens.v += 30;
+      this.wasLit = f.afterburner;
+      this.reheatFov = THREE.MathUtils.damp(this.reheatFov, f.afterburner ? 1 : 0, f.afterburner ? 6 : 1.4, dt);
+      const accel = (f.speed - this.previousSpeed) / dt;
+      this.previousSpeed = f.speed;
+      springStep(this.lens, 0, 2.4, .45, dt);
+      springStep(this.gSpring, THREE.MathUtils.clamp((f.gLoad - 1) * .22, -.8, 1.9), 1.1, .55, dt);
+      springStep(this.thrustSpring, THREE.MathUtils.clamp(accel * .09, -1.2, 2.6) + (f.afterburner ? .9 : 0), .9, .6, dt);
+    }
+    const speedFov = fovTarget({ baseFov: 0, airspeed: f.speed, reheat: this.reheatFov, brake: f.airbrake });
 
     if (this.mode === 0 || this.mode === 2) {
       const wide = this.mode === 2;
       const rate = wide ? 3.0 : 5.5;
       this.lagQuat.slerp(jq, 1 - Math.exp(-dt * rate));
-      const dist = (wide ? 42 : 19) * this.zoom;
-      const off = _v.set(0, wide ? 9 : 4.2, dist + f.abActual * 1.5);
+      const dist = (wide ? 42 : chaseDistance(f.speed)) * this.zoom;
+      const off = _v.set(0, (wide ? 9 : 3.3) - this.gSpring.x, dist + this.thrustSpring.x);
       const lookQ = _q.setFromEuler(_e.set(this.lookPitch, this.lookYaw, 0, 'YXZ'));
       off.applyQuaternion(lookQ).applyQuaternion(this.lagQuat);
       cam.position.copy(jp).add(off);
@@ -94,7 +122,7 @@ export class CameraRig {
       cam.up.copy(up);
       cam.lookAt(target);
       cam.quaternion.multiply(shakeQ);
-      targetFov = 62 + speedFov;
+      targetFov = 62 + speedFov + this.lens.x;
     } else if (this.mode === 1) {
       // cockpit: head bobs with G
       const eye = _v.copy(this.jet.eye);
@@ -103,7 +131,7 @@ export class CameraRig {
       cam.position.copy(eye);
       cam.quaternion.copy(jq).multiply(_q.setFromEuler(_e.set(this.lookPitch * 1.2, this.lookYaw * 1.8, 0, 'YXZ'))).multiply(shakeQ);
       cam.up.set(0, 1, 0).applyQuaternion(jq);
-      targetFov = THREE.MathUtils.clamp(74 / this.zoom, 30, 104);
+      targetFov = THREE.MathUtils.clamp((74 + .5 * (speedFov + this.lens.x)) / this.zoom, 30, 104);
     } else if (this.mode === 3) {
       if (looking) { this.orbit.theta += input.lookDX * 0.005; this.orbit.phi = THREE.MathUtils.clamp(this.orbit.phi - input.lookDY * 0.005, 0.15, 2.9); }
       this.orbit.theta += input.padLookX * dt * 2; this.orbit.phi = THREE.MathUtils.clamp(this.orbit.phi + input.padLookY * dt * 1.5, 0.15, 2.9);

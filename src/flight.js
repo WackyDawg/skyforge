@@ -28,7 +28,7 @@ export class FlightModel {
     this.omega = this.core.rates;
     this.input = { pitch: 0, roll: 0, yaw: 0 };  // pitch + = pull up, roll + = right, yaw + = right
     this.mode = 'standard';
-    this.throttle = 0.85;
+    this.throttle = .8;
     this.afterburner = false;
     this.airbrake = 0;
     this._intent = { turn: 0, climb: 0, yaw: 0, speed: 0, boost: false, brake: 0, throttle: 0.8 };
@@ -52,22 +52,34 @@ export class FlightModel {
 
   reset(pos, headingRad, speed) {
     this.core.reset(pos, headingRad, speed);
+    this.core.reheat = false;
     this.assist.reset();
-    this.throttle = 0.85;
+    this.throttle = .8;
     this.afterburner = false;
     this.airbrake = 0;
+    this.input.pitch = this.input.roll = this.input.yaw = 0;
+    this.pilotG = 1;
     this._derive(null);
   }
 
-  // The lever their model expects: just under the reheat detent at full dry
-  // power; the afterburner key pushes it through.
-  _lever() {
-    return this.afterburner ? 1 : THREE.MathUtils.clamp(this.throttle, 0, 1) * (REHEAT_THRESHOLD - 0.01);
+  // Standard uses raw turn/climb intent; Expert smooths stick deflection.
+  command(dt, input) {
+    for (const axis of ['pitch', 'roll', 'yaw']) {
+      const target = input[axis], current = this.input[axis];
+      const rate = Math.abs(target) > Math.abs(current) ? 9 : 11;
+      this.input[axis] = this.mode === 'expert'
+        ? THREE.MathUtils.damp(current, target, rate, dt) : target;
+    }
+    const target = input.lever ?? (.8 + .2 * input.accelerate - .68 * input.airbrake);
+    this.throttle = THREE.MathUtils.damp(this.throttle, target, 6, dt);
+    this.airbrake = input.airbrake;
+    this._intent.speed = input.accelerate - input.airbrake;
+    this._intent.boost = input.accelerate > .5;
   }
 
   step(dt, terrain) {
     if (this.crashed) return;
-    const inp = this.input, lever = this._lever();
+    const inp = this.input, lever = this.throttle;
     let control;
     if (this.mode === 'expert') {
       control = this._direct;
@@ -85,7 +97,11 @@ export class FlightModel {
       it.throttle = lever;
       control = this.assist.update(dt, it, this.core, this._assistOptions);
     }
+    const oldX = this.vel.x, oldY = this.vel.y, oldZ = this.vel.z;
     this.core.update(dt, control);
+    _v.set(this.vel.x-oldX, this.vel.y-oldY+9.81*dt, this.vel.z-oldZ)
+      .applyQuaternion(_inv.copy(this.quat).invert());
+    this.pilotG = _v.y / (9.81 * dt);
     this._collide(dt, terrain);
     this._derive(terrain);
   }
@@ -124,6 +140,7 @@ export class FlightModel {
     this.stall = c.stalling;
     this.throttleActual = THREE.MathUtils.clamp(c.throttleSmoothed / (REHEAT_THRESHOLD - 0.01), 0, 1);
     this.abActual = burnerReheat(c.throttleSmoothed);
+    this.afterburner = c.reheat;
     _e.setFromQuaternion(this.quat, 'YXZ');
     this.pitchRad = _e.x;
     this.bankRad = _e.z;

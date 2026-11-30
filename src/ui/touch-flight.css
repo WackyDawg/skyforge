@@ -1,0 +1,11 @@
+.touch-flight { position:fixed; inset:0; z-index:3; pointer-events:none; }
+.touch-flight[hidden], .touch-flight [hidden] { display:none; }
+.touch-flight button, .touch-flight label { pointer-events:auto; touch-action:none; user-select:none; border:1px solid #dae9e58c; border-radius:6px; color:white; background:#122329bf; font:600 14px system-ui,sans-serif; padding:10px 12px; }
+.touch-flight button:active { background:#426070; }
+.touch-stick { pointer-events:auto; position:absolute; left:0; top:27%; width:45%; bottom:15%; touch-action:none; }
+.touch-stick::after { content:''; position:absolute; left:var(--sx,35%); top:var(--sy,65%); width:42px; height:42px; border:2px solid #e7f1ed7a; background:#15313c3d; border-radius:50%; transform:translate(-50%,-50%); }
+.touch-stick.active::after { transform:translate(calc(-50% + var(--dx,0px)),calc(-50% + var(--dy,0px))); border-color:white; }
+.touch-actions,.touch-power,.touch-view { position:absolute; display:flex; align-items:center; gap:7px; }
+.touch-actions { right:14px; bottom:23%; } .touch-power { left:14px; bottom:16px; }
+.touch-power label { display:grid; } .touch-power input { width:84px; }
+.touch-view { right:14px; top:14px; }

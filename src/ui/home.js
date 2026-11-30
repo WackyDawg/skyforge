@@ -87,14 +87,13 @@ const CONTROLS_HTML = `
   <tr><th>ACTION</th><th>KEYBOARD / MOUSE</th><th>CONTROLLER</th></tr>
   <tr><td>Pitch / roll</td><td><kbd>W</kbd><kbd>S</kbd> <kbd>A</kbd><kbd>D</kbd></td><td>Left stick</td></tr>
   <tr><td>Yaw (rudder)</td><td><kbd>Q</kbd><kbd>E</kbd></td><td>L1 / R1</td></tr>
-  <tr><td>Throttle</td><td><kbd>R</kbd><kbd>F</kbd></td><td>R2 / L2</td></tr>
-  <tr><td>Afterburner</td><td><kbd>Shift</kbd></td><td>R2 fully down</td></tr>
-  <tr><td>Airbrake (+ pull = high-G turn)</td><td><kbd>Space</kbd></td><td>L2 fully down</td></tr>
-  <tr><td>Cannon</td><td>Left click / <kbd>J</kbd></td><td>Cross</td></tr>
-  <tr><td>Bomb</td><td><kbd>B</kbd></td><td>Circle</td></tr>
-  <tr><td>Camera</td><td><kbd>C</kbd> / <kbd>1</kbd>–<kbd>5</kbd></td><td>Triangle</td></tr>
-  <tr><td>Look around</td><td>Right drag / <kbd>V</kbd></td><td>Right stick</td></tr>
-  <tr><td>Standard / Expert</td><td><kbd>X</kbd></td><td>Pause menu</td></tr>
+  <tr><td>Accelerate / afterburner</td><td><kbd>Shift</kbd></td><td>R2 (analog)</td></tr>
+  <tr><td>Airbrake (+ pull = high-G turn)</td><td><kbd>Ctrl</kbd> / <kbd>Z</kbd></td><td>L2 (analog)</td></tr>
+  <tr><td>Cannon</td><td>Left click / <kbd>F</kbd></td><td>Cross</td></tr>
+  <tr><td>Bomb</td><td>Right click / <kbd>Space</kbd></td><td>Circle</td></tr>
+  <tr><td>Camera</td><td><kbd>C</kbd> / <kbd>1</kbd>–<kbd>5</kbd></td><td>Share / View</td></tr>
+  <tr><td>Look around</td><td>Middle drag / <kbd>V</kbd></td><td>Right stick</td></tr>
+  <tr><td>Standard / Expert</td><td><kbd>M</kbd></td><td>D-pad down</td></tr>
   <tr><td>Pause menu</td><td><kbd>Esc</kbd> / <kbd>P</kbd></td><td>Options</td></tr>
   <tr><td>Respawn</td><td><kbd>Enter</kbd></td><td>Pause menu</td></tr>
   <tr><td>Rumble test</td><td><kbd>T</kbd></td><td>Touchpad</td></tr>

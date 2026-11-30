@@ -1,3 +1,6 @@
+import { TouchFlight } from './ui/touch-flight.js';
+import { ScreenState } from './oss-flight/ScreenState.js';
+import { AirframeVapour } from './airframe-vapour.js';
 import * as THREE from 'three';
 import { Terrain as KargilTerrain } from './kargil/terrain.js';
 import { Terrain as AlpineTerrain } from './alpine-terrain.js';
@@ -21,7 +24,7 @@ import { ArcadeWeapons } from './arcade-weapons.js';
 import { drawWeaponHUD, drawCombatHUD } from './weapon-hud.js';
 import { drawRadar } from './radar.js';
 import { FighterPatrols } from './patrols.js';
-import { Effects, Ribbon } from './effects.js';
+import { Effects } from './effects.js';
 import { JetAudio } from './audio.js';
 import { GroundFires } from './smoke.js';
 import { createPost } from './post.js';
@@ -38,7 +41,7 @@ const TIPS = [
   'The engine is weaker in thin air. Dive to gain speed, climb to trade it back.',
   'Bandits overshoot if you turn hard as they close. Reverse and take the shot.',
   'GUNS! BREAK! means a bandit is lining up on you. Turn hard across its nose.',
-  'Press X in flight to switch between assisted and expert controls.',
+  'Press M or D-pad down to switch between assisted and expert controls.',
   'In Kargil, follow the Indus and Suru rivers through the gorges to stay under the ridgelines.',
 ];
 function showLoader(cfg) {
@@ -112,6 +115,7 @@ async function boot(cfg) {
   const patrols = new FighterPatrols(scene, fighterTemplate);
   const rig = new CameraRig(camera, jet, flight, terrain);
   const input = new Input(canvas);
+  const touch = matchMedia('(any-pointer: coarse)').matches ? new TouchFlight() : null;
   const rumble = new ControllerRumble((msg) => { try { toast(msg); } catch {} });
   const patrolFire = new PatrolFire(scene, patrols, terrain);
   const hud = new CockpitHUD($('hud'));
@@ -135,10 +139,10 @@ async function boot(cfg) {
     mp.onDown = (m) => { if (m.by && m.by === mp.myId) rumble.impulse(0.7, 0.5, 350); };
   }
   const post = createPost(renderer, scene, camera);
-  const trails = [new Ribbon(scene, { width: 0.12, life: 2.2 }), new Ribbon(scene, { width: 0.12, life: 2.2 })];
-  const contrails = [new Ribbon(scene, { width: 0.7, life: 9, grow: 0.8, max: 200, color: new THREE.Color(1.4, 1.45, 1.55) }), new Ribbon(scene, { width: 0.7, life: 9, grow: 0.8, max: 200, color: new THREE.Color(1.4, 1.45, 1.55) })];
+  const screenState = new ScreenState();
+  const vapour = new AirframeVapour(scene, jet);
 
-  const lastNoz = [new THREE.Vector3(), new THREE.Vector3()]; let haveNoz = false;
+  const lastNoz = [new THREE.Vector3(), new THREE.Vector3()]; let haveNoz = false, exhaustCarry = 0;
   // spawn over a deep valley heading into the range
   const spawn = () => {
     // multiplayer: everyone starts somewhere different
@@ -160,9 +164,11 @@ async function boot(cfg) {
     patrolFire.reset(p);
     rumble.stop();
     jet.group.visible = true;
-    trails.forEach((t) => t.clear()); contrails.forEach((t) => t.clear());
+    vapour.reset();
+    screenState.reset();
+    rig.resetMotion();
     crashTimer = -1;
-    haveNoz = false;
+    haveNoz = false; exhaustCarry = 0;
     combat.health = 100; combat.flash = 0; combat.shotDown = false;
     $('crash').classList.remove('show');
   };
@@ -201,6 +207,7 @@ async function boot(cfg) {
   const begin = () => {
     if (started) return;
     started = true;
+    touch?.show(true);
     audio.start();
     if (!cfg.settings.sound) $('mute').textContent = audio.toggleMute() ? 'SOUND OFF' : '';
     $('loader').classList.add('hide');
@@ -217,7 +224,7 @@ async function boot(cfg) {
     $('link-ds4').textContent = ok ? 'PS4 VIBRATION LINKED' : 'LINK PS4 VIBRATION';
   });
   rumble.hid.auto().then((ok) => { if (ok && $('link-ds4')) $('link-ds4').textContent = 'PS4 VIBRATION LINKED'; });
-  addEventListener('keydown', (e) => { if (e.code === 'Enter' || e.code === 'Space') begin(); }, { once: false });
+  addEventListener('keydown', (e) => { if (e.code === 'Enter') begin(); }, { once: false });
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -232,23 +239,26 @@ async function boot(cfg) {
     title: cfg.map.name + ' · ' + MODE_NAME[mode] + (mp ? ' · Room ' + mp.room : ''),
     sound: cfg.sound,
     controlsLabel: () => (flight.mode === 'expert' ? 'Expert' : 'Standard'),
-    onResume: () => { paused = false; audio.setPaused(false); pauseClosedAt = performance.now(); },
+    onResume: () => { touch?.show(true); paused = false; audio.setPaused(false); pauseClosedAt = performance.now(); },
     onRestart: () => spawn(),
     onToggleControls: () => flight.toggleMode(),
     onQuit: () => { location.href = location.pathname; },
   });
   const openPause = () => {
     if (!started || pause.isOpen || performance.now() - pauseClosedAt < 300) return;
+    touch?.show(false);
     paused = true; audio.setPaused(true); pause.open();
   };
   addEventListener('blur', openPause);
   const STEP = 1 / 120;
-  const tipW = new THREE.Vector3(), nozW = new THREE.Vector3();
+  const nozW = new THREE.Vector3();
 
   function frame() {
     requestAnimationFrame(frame);
     let dt = Math.min(clock.getDelta(), 0.05);
     const inp = input.poll();
+    if (started && !paused) touch?.apply(inp, input.pressed, flight.mode === 'expert');
+    if (touch?.axes && input.invertPitch) inp.pitch *= -1;
 
     if (!started && loadReady && inp.fire) begin();
     if (started && !pause.isOpen) {
@@ -257,29 +267,19 @@ async function boot(cfg) {
       for (let i = 0; i < CAMERA_MODES.length; i++) if (input.wasPressed('Digit' + (i + 1))) rig.setMode(i);
       if (input.wasPressed('KeyH')) $('help').classList.toggle('show');
       if (input.wasPressed('KeyK')) rumble.linkPlayStation();
-      if (input.wasPressed('KeyX')) toast((flight.toggleMode() === 'expert' ? 'EXPERT controls (direct rates)' : 'STANDARD controls (assisted)'));
+      if (input.wasPressed('KeyM')) toast((flight.toggleMode() === 'expert' ? 'EXPERT controls (direct rates)' : 'STANDARD controls (assisted)'));
       if (input.wasPressed('KeyT')) {
         rumble.impulse(1, 1, 1000);
         toast(inp.gamepad ? 'Rumble test: ' + (inp.gamepad.vibrationActuator ? 'sent to ' + inp.gamepad.id.split(' (')[0] : 'no motors exposed') : 'Rumble test: no controller seen - press a pad button first');
       }
-      if (input.wasPressed('KeyM')) $('mute').textContent = audio.toggleMute() ? 'SOUND OFF' : '';
+      if (input.wasPressed('KeyU')) $('mute').textContent = audio.toggleMute() ? 'SOUND OFF' : '';
       if (input.wasPressed('KeyI')) { input.invertPitch = !input.invertPitch; toast(input.invertPitch ? 'Pitch inverted' : 'Pitch normal'); }
       if (input.wasPressed('Enter') || input.wasPressed('Backspace')) spawn();
     }
     if (paused || !started) dt = started ? 0 : dt * 0.25;
     time += dt;
 
-    // controls -> flight model (smoothed keyboard input)
-    const k = 1 - Math.exp(-dt * (inp.analog ? 30 : 7));
-    flight.input.pitch += (inp.pitch - flight.input.pitch) * k;
-    flight.input.roll += (inp.roll - flight.input.roll) * k;
-    flight.input.yaw += (inp.yaw - flight.input.yaw) * (1 - Math.exp(-dt * 5));
-    if (started) {
-      flight.throttle = THREE.MathUtils.clamp(flight.throttle + inp.throttle * dt * 0.45, 0, 1);
-      if (inp.afterburner) flight.throttle = 1;
-      flight.afterburner = inp.afterburner;
-      flight.airbrake += ((inp.airbrake ? 1 : 0) - flight.airbrake) * (1 - Math.exp(-dt * 3));
-    }
+    if (started && dt > 0) flight.command(dt, inp);
 
     acc += dt;
     while (acc >= STEP) { flight.step(STEP, terrain); acc -= STEP; }
@@ -305,7 +305,7 @@ async function boot(cfg) {
     combat.kills = mp ? mp.kills : patrols.kills;
     if (patrols.kills > lastKills) { lastKills = patrols.kills; rumble.impulse(0.7, 0.5, 350); toast('SPLASH ONE  -  ' + patrols.kills + (patrols.kills === 1 ? ' kill' : ' kills')); }
     const bombsBefore = weapons.bombCount;
-    if (started) weapons.update(dt, inp, flight);
+    if (started && !paused) weapons.update(dt, inp, flight);
     if (practice) weapons.rounds = 240;   // unlimited ammo
     if (weapons.bombCount < bombsBefore) rumble.impulse(0.5, 0.2, 200);
     if (started && !paused && !flight.crashed) {
@@ -316,6 +316,7 @@ async function boot(cfg) {
         combat.flash = 0.35;
         if (combat.health <= 0) { combat.shotDown = true; flight.crashed = true; }
       }
+      if (hit) screenState.hitSeverity(hit === 'rocket' ? .85 : .22);
       rumble.update(inp.gamepad, {
         throttle: flight.throttleActual, ab: flight.afterburner ? flight.abActual : 0,
         g: flight.gLoad, mach: flight.mach, stall: flight.stall, airbrake: flight.airbrake,
@@ -332,31 +333,24 @@ async function boot(cfg) {
     rig.update(dt, input);
     camera.updateMatrixWorld();
 
-    // trails
-    if (!flight.crashed) {
-      const vort = THREE.MathUtils.smoothstep(flight.gLoad, 3.0, 6.5) * THREE.MathUtils.smoothstep(flight.speed, 100, 200);
-      jet.tipR.getWorldPosition(tipW); trails[0].push(tipW, vort * 0.55, time);
-      jet.tipL.getWorldPosition(tipW); trails[1].push(tipW, vort * 0.55, time);
-      const con = THREE.MathUtils.smoothstep(flight.altitude, 8500, 10000);
-      for (let i = 0; i < 2; i++) {
-        nozW.set(i ? -0.68 : 0.68, 0, 14).applyQuaternion(flight.quat).add(flight.pos);
-        contrails[i].push(nozW, con * 0.5, time);
-      }
-    }
-    trails.forEach((t) => t.update(camera.position, time));
-    contrails.forEach((t) => t.update(camera.position, time));
+    vapour.update(flight, dt, time, camera.position);
 
     effects.update(dt, camera.position);
     fires.update(dt, camera.position);
-    // engine exhaust smoke / heat haze trail
+    // Dry exhaust thins as reheat lights. Sample by elapsed time so the
+    // plume has the same density across different display refresh rates.
     if (!flight.crashed && dt > 0) {
-      const thr = flight.throttleActual;
+      const soot = THREE.MathUtils.clamp(flight.core.throttleSmoothed * 1.3 - .3, 0, 1) * (1 - .8 * flight.abActual);
+      const previousCarry = exhaustCarry;
+      exhaustCarry += dt * 60;
+      const samples = Math.floor(exhaustCarry);
+      exhaustCarry -= samples;
       for (let i = 0; i < 2; i++) {
         nozW.set(i ? -0.68 : 0.68, 0, 9.6).applyQuaternion(flight.quat).add(flight.pos);
-        if (haveNoz) for (let s = 0; s < 3; s++) {
-          const p = lastNoz[i].clone().lerp(nozW, (s + Math.random()) / 3);
+        if (haveNoz && soot > .08) for (let s = 0; s < samples; s++) {
+          const p = lastNoz[i].clone().lerp(nozW, (1 + s - previousCarry) / (dt * 60));
           const v = 0.55 + Math.random() * 0.1;
-          effects.smoke.add({ pos: p, vel: flight.vel.clone().multiplyScalar(0.25).add(new THREE.Vector3((Math.random()-0.5)*2, (Math.random()-0.5)*2, (Math.random()-0.5)*2)), drag: 3, buoy: 0.5, life: 2.2 + Math.random(), size0: 0.9, grow: 4.5, col: new THREE.Color(v, v, v * 1.02), a0: 0.05 + thr * 0.07 + flight.abActual * 0.05, windK: 0.3, fadeIn: 0.05 });
+          effects.smoke.add({ pos: p, vel: flight.vel.clone().multiplyScalar(0.25).add(new THREE.Vector3((Math.random()-0.5)*2, (Math.random()-0.5)*2, (Math.random()-0.5)*2)), drag: 3, buoy: 0.5, life: 2.2 + Math.random(), size0: 0.9, grow: 4.5, col: new THREE.Color(v, v, v * 1.02), a0: .14 * soot, windK: 0.3, fadeIn: 0.05 });
         }
         lastNoz[i].copy(nozW);
       }
@@ -381,7 +375,8 @@ async function boot(cfg) {
       }
     }
 
-    post.render(time);
+    screenState.update(dt, {gLoad: flight.pilotG, health: combat.health / 100, alive: !flight.crashed});
+    post.render(time, screenState);
     hud.draw(dt, camera, flight, rig, rig.mode === 1 ? cockpitView : jet, { pullUp });
     if (started && !flight.crashed) {
       drawRadar(hud, flight, mp ? mp.meshes : patrols.aircraft, patrols.time, rig.mode === 1);

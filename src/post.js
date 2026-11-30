@@ -6,15 +6,15 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uCA: { value: 0.00035 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uCA: { value: 0.00035 }, uVision: { value: new THREE.Vector4(0, 0, 0, 0) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; uniform float uCA;
+    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; uniform float uCA; uniform vec4 uVision;
     varying vec2 vUv;
     void main(){
       vec2 d = vUv - 0.5;
       float r2 = dot(d, d);
-      vec2 off = d * uCA * r2 * 4.0;
+      vec2 off = d * (uCA + .012 * uVision.w) * r2 * 4.0;
       vec3 col;
       col.r = texture2D(tDiffuse, vUv - off).r;
       col.g = texture2D(tDiffuse, vUv).g;
@@ -24,6 +24,11 @@ const GradeShader = {
       // subtle split-tone: cool shadows, warm highlights
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col *= mix(vec3(0.94, 1.0, 1.07), vec3(1.03, 1.0, 0.97), smoothstep(0.05, 1.5, l));
+      // Sustained load narrows peripheral vision. Heavy hits briefly separate the channels.
+      float edge = smoothstep(.08, .55, length(d));
+      col = mix(col, vec3(l), uVision.x * (.28 + .68 * edge));
+      col *= 1.0 - uVision.x * (.12 + .82 * edge);
+      col = mix(col, vec3(l * .83, l * .10, l * .07), edge * max(uVision.y, uVision.z) * .8);
       // film grain
       float n = fract(sin(dot(vUv * uRes + fract(uTime * 7.13) * 100.0, vec2(12.9898, 78.233))) * 43758.5453);
       col *= 1.0 + (n - 0.5) * 0.012;
@@ -43,7 +48,9 @@ export function createPost(renderer, scene, camera) {
   composer.addPass(new OutputPass());
   return {
     composer, bloom, grade,
-    render(time) {
+    render(time, state) {
+      if (state) grade.uniforms.uVision.value.set(state.grey, state.red,
+        Math.max(state.damage, state.lowHealth), state.smear);
       grade.uniforms.uTime.value = time;
       grade.uniforms.uRes.value.set(size.x, size.y);
       composer.render();

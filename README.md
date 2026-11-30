@@ -41,18 +41,19 @@ Then open http://localhost:8080, press any button, pick a map and a mode (Dogfig
 | --- | --- | --- |
 | Pitch / roll | W S / A D | Left stick |
 | Yaw | Q / E | Bumpers |
-| Throttle | R / F | RT / LT |
-| Afterburner | Shift | Full RT |
-| Airbrake | Space | Full LT |
-| Cannon | J or left click | A / Cross |
-| Bomb | B | B / Circle |
-| Camera | C or 1–5 | Y / Triangle |
-| Look around | Drag mouse or V | Right stick |
-| Standard / Expert controls | X | |
+| Accelerate / afterburner (release for cruise) | Shift | RT |
+| Decelerate / airbrake | Ctrl or Z | LT |
+| Cannon | F, J or left click | A / Cross |
+| Bomb | Space, B or right click | B / Circle |
+| Camera | C or 1–5 | View / Share (Triangle also cycles) |
+| Look around | Middle drag or hold V and move the mouse | Right stick |
+| Standard / Expert controls | M | D-pad down |
 | Link PS4 vibration · rumble test | K · T | Touchpad (test) |
 | Pause menu (resume, restart, controls, quit to home) | Esc / P | Options |
-| Invert pitch · mute · help | I · M · H | |
+| Invert pitch · mute · help | I · U · H | |
 | Respawn | Enter / Backspace | Pause menu |
+
+On touchscreens, drag on the left to steer. Hold Boost or Brake to change power. Expert mode also exposes a throttle slider.
 
 ### PS4 controller vibration
 

@@ -27,11 +27,12 @@ export class Input {
     // Mouse events also report the second button when shooting during a drag.
     dom.addEventListener('mousedown', e => {
       if (e.button === 0) { this.fireHeld = true; this.pressed.add('Cannon'); }
-      if (e.button === 2) this.mouseDown = true;
+      if (e.button === 2) this.pressed.add('Secondary');
+      if (e.button === 1) this.mouseDown = true;
     });
     addEventListener('mouseup', e => {
       if (e.button === 0) this.fireHeld = false;
-      if (e.button === 2) this.mouseDown = false;
+      if (e.button === 1) this.mouseDown = false;
     });
     dom.addEventListener('lostpointercapture', releasePointer);
     dom.addEventListener('pointercancel', releasePointer);
@@ -54,12 +55,10 @@ export class Input {
       pitch,
       roll: axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']),
       yaw: axis(['KeyQ'], ['KeyE']),
-      throttle: axis(['KeyF'], ['KeyR']),
-      afterburner: k.has('ShiftLeft') || k.has('ShiftRight'),
-      airbrake: k.has('Space'),
-      fire: this.fireHeld || k.has('KeyJ') || this.wasPressed('Cannon') || this.wasPressed('KeyJ'),
-      dropBomb: this.wasPressed('KeyB'),
-      analog: false,
+      accelerate: Number(k.has('ShiftLeft') || k.has('ShiftRight')),
+      airbrake: Number(k.has('ControlLeft') || k.has('ControlRight') || k.has('KeyZ')),
+      fire: this.fireHeld || k.has('KeyF') || this.wasPressed('KeyF') || k.has('KeyJ') || this.wasPressed('Cannon') || this.wasPressed('KeyJ'),
+      dropBomb: this.wasPressed('Space') || this.wasPressed('Secondary') || this.wasPressed('KeyB'),
       gamepad: null,
     };
     // gamepad
@@ -71,24 +70,21 @@ export class Input {
     const best = all.filter((p) => p && p.connected).sort((a, b) => score(b) - score(a) || b.timestamp - a.timestamp)[0];
     for (const p of best ? [best] : []) {
       out.gamepad = p;
-      const dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
+      const dz = (v) => (Math.abs(v) < 0.14 ? 0 : (v - Math.sign(v) * 0.14) / 0.86);
       const lx = dz(p.axes[0] || 0), ly = dz(p.axes[1] || 0);
-      if (lx || ly) {
-        out.roll = Math.sign(lx) * lx * lx;
-        out.pitch = (this.invertPitch ? -1 : 1) * Math.sign(ly) * ly * ly;
-        out.analog = true;
-      }
+      if (lx) out.roll = lx;
+      if (ly) out.pitch = (this.invertPitch ? -1 : 1) * ly;
       this.padLookX = -dz(p.axes[2] || 0); this.padLookY = -dz(p.axes[3] || 0);
       const b = (i) => (p.buttons[i] ? p.buttons[i].value || (p.buttons[i].pressed ? 1 : 0) : 0);
       if (b(4)) out.yaw = -1;
       if (b(5)) out.yaw = 1;
-      if (b(7) > 0.05) { out.throttle = 1; if (b(7) > 0.95) out.afterburner = true; }
-      if (b(6) > 0.05) { out.throttle = -1; if (b(6) > 0.95) out.airbrake = true; }
+      out.accelerate = Math.max(out.accelerate, b(7));
+      out.airbrake = Math.max(out.airbrake, b(6));
       const edge = (i, code) => { const now = b(i) > 0.5; if (now && !this._padPrev[i]) this.pressed.add(code); this._padPrev[i] = now; };
       out.fire ||= b(0) > .5;
       edge(1, 'KeyB');
       out.dropBomb ||= this.wasPressed('KeyB');
-      edge(3, 'KeyC'); edge(9, 'Escape'); edge(8, 'KeyH'); edge(17, 'KeyT');
+      edge(3, 'KeyC'); edge(9, 'Escape'); edge(8, 'KeyC'); edge(13, 'KeyM'); edge(17, 'KeyT');
       break;
     }
     return out;
