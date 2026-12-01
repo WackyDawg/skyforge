@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { hitSparks } from './damage.js';
+import { tracerGeometry, tracerMaterial, tracerSmoke, muzzleFlash } from './tracers.js';
 
 const MAGAZINE = 240, BURST_INTERVAL = .085;
 const forward = new THREE.Vector3(0, 0, -1);
@@ -6,7 +8,6 @@ const axis = new THREE.Vector3(), next = new THREE.Vector3(), delta = new THREE.
 const offset = new THREE.Vector3(), still = new THREE.Vector3();
 const shell = new THREE.MeshStandardMaterial({ color: 0x454d50, metalness: .58, roughness: .51 });
 const dark = new THREE.MeshStandardMaterial({ color: 0x24292a, metalness: .42, roughness: .73 });
-const tracer = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 2.8, .52), fog: false });
 
 function mesh(parent, geometry, material, x, y, z) {
   const part = new THREE.Mesh(geometry, material);
@@ -50,12 +51,17 @@ export class ArcadeWeapons {
       scene.add(falling);
       this.bombs.push({ rack, falling, velocity: new THREE.Vector3() });
     }
-    const bolt = new THREE.SphereGeometry(1, 6, 4);
-    this.shots = Array.from({ length: 32 }, () => {
-      const body = mesh(scene, bolt, tracer, 0, 0, 0);
-      body.scale.set(.55, .55, 14);
-      return { body, velocity: new THREE.Vector3(), life: 0 };
+    // Every other round is a tracer (a bright streak); ball rounds fly unseen.
+    const streak = tracerGeometry();
+    this.tracerMat = tracerMaterial();
+    this.ballMat = new THREE.MeshBasicMaterial({ visible: false });
+    this.shots = Array.from({ length: 40 }, () => {
+      const body = mesh(scene, streak, this.tracerMat, 0, 0, 0);
+      body.scale.set(.2, .2, 1);
+      body.frustumCulled = false;
+      return { body, velocity: new THREE.Vector3(), life: 0, age: 0, tracer: true };
     });
+    this.fired = 0;
     this.reset();
   }
 
@@ -83,6 +89,11 @@ export class ArcadeWeapons {
       shot.body.quaternion.copy(flight.quat);
     }
     shot.velocity.copy(axis).multiplyScalar(1250);
+    shot.tracer = this.fired++ % 2 === 0;
+    shot.body.material = shot.tracer ? this.tracerMat : this.ballMat;
+    shot.age = 0;
+    shot.body.scale.z = 1;
+    muzzleFlash(this.effects, shot.body.position, flight.vel);
     shot.body.visible = true;
     shot.life = 2.5;
     this.rounds--;
@@ -139,8 +150,10 @@ export class ArcadeWeapons {
           life: .2, size: 5, col: new THREE.Color(), alpha: 1, seed: Math.random() });
         this.hitTime = .45;
       } else if (target) {
-        target.visible = false;
-        this.effects.explode(target.position, still);
+        // Each round chips the airframe; the fatal one sets it on fire.
+        const impact = pos.clone().addScaledVector(delta, first);
+        this.patrols.damage(target, 20);
+        hitSparks(this.effects, impact, target.userData.ai?.vel ?? still);
         this.hitTime = .45;
       } else {
         const impact = pos.clone().addScaledVector(delta, first);
@@ -151,6 +164,11 @@ export class ArcadeWeapons {
       return;
     }
     pos.copy(next);
+    // The streak is the distance travelled in ~1/35 s, but never longer
+    // than the round has flown (so it does not poke out behind the muzzle).
+    shot.age += dt;
+    shot.body.scale.z = Math.min(shot.age * 1250, 36);
+    if (shot.tracer && Math.random() < 0.6) tracerSmoke(this.effects, pos);
     shot.life -= dt;
     shot.body.visible = shot.life > 0;
   }

@@ -39,22 +39,33 @@ Then open http://localhost:8080, press any button, pick a map and a mode (Dogfig
 
 | Action | Keyboard / mouse | Gamepad |
 | --- | --- | --- |
-| Pitch / roll | W S / A D | Left stick |
-| Yaw | Q / E | Bumpers |
-| Accelerate / afterburner (release for cruise) | Shift | RT |
-| Decelerate / airbrake | Ctrl or Z | LT |
-| Cannon | F, J or left click | A / Cross |
+| Pitch / roll | Mouse (click to capture) or arrow keys | Right stick |
+| Yaw | A / D | Left stick left/right, bumpers |
+| Throttle up / down | W / S | Left stick up/down |
+| Afterburner | Shift | L3 (click, latches while throttle is up) |
+| Airbrake | S, Ctrl or Z | Left stick down |
+| Cannon | Left click, F or J | RT / A |
+| Bomb | Right click, Space or B | LT / B |
+| Flares | X | D-pad left |
 | Auto aim on / off | L | D-pad up |
-| Bomb | Space, B or right click | B / Circle |
-| Camera | C or 1–5 | View / Share (Triangle also cycles) |
-| Look around | Middle drag or hold V and move the mouse | Right stick |
-| Standard / Expert controls | M | D-pad down |
+| Camera | C or 1–5 | R3 / Triangle / View |
+| Look around | Middle drag or hold V and move the mouse | |
+| Assisted / Expert flight | M | D-pad down |
 | Link PS4 vibration · rumble test | K · T | Touchpad (test) |
-| Pause menu (resume, restart, controls, quit to home) | Esc / P | Options |
+| Pause menu | Esc / P | Options |
 | Invert pitch · mute · help | I · U · H | |
-| Respawn | Enter / Backspace | Pause menu |
+| Respawn · eject when on fire | Enter / Backspace | Pause menu |
+
+This is the default **Battlefield** layout (Settings → Control layout). **Classic** keeps the original scheme: W/S pitch, A/D roll, Q/E yaw, Shift boost, Ctrl brake, left stick flies.
 
 On touchscreens, drag on the left to steer. Hold Boost or Brake to change power. Expert mode also exposes a throttle slider.
+
+### Combat
+
+- **Damage is gradual.** Hits chip the hull: thin smoke, then thick black smoke and sluggish controls, then an engine fire. At zero you do not explode on the spot: the jet flames out and spirals down burning. Press Enter to eject. Enemy jets wear down the same way (five cannon hits) and fall burning.
+- **Missiles and flares.** Bandits fire heat-seeking missiles: MISSILE! flashes on the HUD. Press X for a flare salvo; most missiles chase the flares. Two salvos, each reloads in about 9 s. Flying below 30 m above the ground denies a missile lock.
+- **Enemy maneuvers.** Bandits fly F-16 basic fighter maneuvers: barrel roll and jinking against your guns, split-S to dive away, Immelmann to reverse after an overshoot, high yo-yo to kill closure.
+- **Tracers.** Every other cannon round is a tracer: a short white-hot streak that cools to red, with a thin smoke line.
 
 ### Graphics quality (low-end laptops)
 

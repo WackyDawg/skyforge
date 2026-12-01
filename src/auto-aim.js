@@ -49,7 +49,7 @@ export class AutoAim {
     let best = CONE, bestT = null;
     for (const t of targets) {
       const v = this.velocityOf(t, dt);
-      if (!t.visible || t.userData.ai?.dead) continue;
+      if (!t.visible || t.userData.ai?.dead || t.userData.ai?.dying) continue;
       const d = t.position.distanceTo(flight.pos);
       if (d > RANGE || d < 30) continue;
       this.intercept(flight.pos, t.position, v, _p);

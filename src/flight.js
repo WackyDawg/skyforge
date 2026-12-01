@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { FlightModel as CoreFlight } from './oss-flight/FlightModel.js';
+import { FlightModel as CoreFlight, AIRCRAFT } from './oss-flight/FlightModel.js';
+
+// Swifter, arcade-style handling in the spirit of Battlefield jets: the jet
+// snaps to the commanded roll and pitch rates and the rudder has real bite.
+Object.assign(AIRCRAFT, {
+  maxRollRate: 5.2, maxPitchRate: 1.35, maxYawRate: 0.7,
+  rollAgility: 13, pitchAgility: 6.5, yawAgility: 4.5,
+});
 import { AssistController } from './oss-flight/AssistController.js';
 import { burnerReheat, REHEAT_THRESHOLD } from './oss-flight/burner.js';
 
@@ -66,7 +73,7 @@ export class FlightModel {
   command(dt, input) {
     for (const axis of ['pitch', 'roll', 'yaw']) {
       const target = input[axis], current = this.input[axis];
-      const rate = Math.abs(target) > Math.abs(current) ? 9 : 11;
+      const rate = Math.abs(target) > Math.abs(current) ? 15 : 18;
       this.input[axis] = this.mode === 'expert'
         ? THREE.MathUtils.damp(current, target, rate, dt) : target;
     }

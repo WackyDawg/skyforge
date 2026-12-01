@@ -79,6 +79,7 @@ const SETTINGS_ROWS = [
   { key: 'invert', name: 'Invert pitch', help: 'Push forward to climb.', values: [[false, 'Off'], [true, 'On']] },
   { key: 'sound', name: 'Sound', help: 'Engine, cannon and menu sounds.', values: [[true, 'On'], [false, 'Off']] },
   { key: 'camera', name: 'Starting camera', help: 'Change it in flight with C or 1-5 (Triangle on a controller).', values: [['cockpit', 'Cockpit'], ['chase', 'Chase']] },
+  { key: 'layout', name: 'Control layout', help: 'Battlefield: W/S throttle, mouse flies (click to capture), A/D yaw, Shift afterburner, X flares. Pad: left stick throttle/yaw, right stick fly. Classic: W/S/A/D stick.', values: [['battlefield', 'Battlefield'], ['classic', 'Classic']] },
   { key: 'autoAim', name: 'Auto aim', help: 'Cannon rounds lead the bandit nearest your nose. Toggle in flight with L or D-pad up.', values: [[true, 'On'], [false, 'Off']] },
   { key: 'graphics', name: 'Graphics quality', help: 'HD renders at your screen\'s full resolution with every effect. Ultra HD supersamples to 1080p+. Auto or Low for slow laptops (e.g. Intel UHD).', values: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Med'], ['high', 'HD'], ['ultra', 'Ultra HD']] },
   { key: 'ds4', name: 'PS4 controller vibration', help: 'Chrome / Edge: pick "Wireless Controller" once. Needs a mouse click.', action: true },

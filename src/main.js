@@ -29,6 +29,8 @@ import { JetAudio } from './audio.js';
 import { GroundFires } from './smoke.js';
 import { createPost } from './post.js';
 import { AutoAim } from './auto-aim.js';
+import { damageTrail } from './damage.js';
+import { Flares } from './flares.js';
 import { resolveGraphics, DynamicResolution, basePixelRatio } from './graphics.js';
 
 const $ = (id) => document.getElementById(id);
@@ -124,8 +126,11 @@ async function boot(cfg) {
   const patrolFire = new PatrolFire(scene, patrols, terrain);
   const hud = new CockpitHUD($('hud'));
   const effects = new Effects(scene, sunDir);
+  const flares = new Flares(effects);
+  patrolFire.effects = effects;
   const audio = new JetAudio();
   const weapons = new ArcadeWeapons(scene, jet, terrain, patrols, effects, audio);
+  patrols.effects = effects;
   hud.weapons = weapons;
   const aim = new AutoAim(cfg.settings.autoAim !== false);
   weapons.aim = aim;
@@ -136,11 +141,11 @@ async function boot(cfg) {
     weapons.onFire = (origin, velocity) => mp.sendShot(origin, velocity);
     weapons.onRemoteHit = (mesh) => mp.sendHit(mesh, 7);
     mp.onHit = (dmg) => {
-      if (flight.crashed) return;
+      if (flight.crashed || combat.dying) return;
       combat.health -= dmg;
       combat.flash = 0.35;
       mpHit = 'bullet';
-      if (combat.health <= 0) { combat.shotDown = true; flight.crashed = true; }
+      if (combat.health <= 0) mortal();
     };
     mp.onDown = (m) => { if (m.by && m.by === mp.myId) rumble.impulse(0.7, 0.5, 350); };
   }
@@ -172,6 +177,7 @@ async function boot(cfg) {
     patrols.reset(p, terrain);
     if (!aiBandits) patrols.aircraft.forEach((a) => { a.visible = false; });
     weapons.reset();
+    flares.reset();
     patrolFire.reset(p);
     rumble.stop();
     jet.group.visible = true;
@@ -180,11 +186,24 @@ async function boot(cfg) {
     rig.resetMotion();
     crashTimer = -1;
     haveNoz = false; exhaustCarry = 0;
-    combat.health = 100; combat.flash = 0; combat.shotDown = false;
+    combat.health = 100; combat.flash = 0; combat.shotDown = false; combat.dying = false; combat.trail = {};
     $('crash').classList.remove('show');
   };
   let crashTimer = -1;
-  const combat = { health: 100, flash: 0, kills: 0, shotDown: false };
+  const combat = { health: 100, flash: 0, kills: 0, shotDown: false, dying: false, dyingT: 0, spin: 1, trail: {} };
+  // Damage is gradual: each hit costs a little, the jet smokes and gets
+  // sluggish, and at zero the engine catches fire instead of exploding on
+  // the spot. You can still steer a little while you glide or eject.
+  function mortal() {
+    if (combat.dying) return;
+    combat.health = 0;
+    combat.dying = true;
+    combat.dyingT = 0;
+    combat.shotDown = true;
+    combat.spin = Math.random() < 0.5 ? -1 : 1;
+    rumble.impulse(1, 0.8, 700);
+    toast('ENGINE FIRE!  Press Enter to eject');
+  }
   let lastKills = 0;
   spawn();
   const fires = new GroundFires(effects.smoke, effects.fire, terrain, flight.pos.clone(), 10);
@@ -193,6 +212,7 @@ async function boot(cfg) {
   rig.setMode(cfg.settings.camera === 'chase' ? 0 : 1);
   flight.mode = cfg.settings.controls === 'expert' ? 'expert' : 'standard';
   input.invertPitch = !!cfg.settings.invert;
+  input.layout = cfg.settings.layout === 'classic' ? 'classic' : 'battlefield';
   jet.updateScreens(flight);
 
   const syncJet = () => { jet.group.position.copy(flight.pos); jet.group.quaternion.copy(flight.quat); };
@@ -261,7 +281,10 @@ async function boot(cfg) {
     if (!started || pause.isOpen || performance.now() - pauseClosedAt < 300) return;
     touch?.show(false);
     paused = true; audio.setPaused(true); pause.open();
+    if (document.pointerLockElement) document.exitPointerLock();
   };
+  // Mouse flight: Esc releases the captured mouse, which also pauses.
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) openPause(); });
   addEventListener('blur', openPause);
   const STEP = 1 / 120;
   const nozW = new THREE.Vector3();
@@ -290,11 +313,34 @@ async function boot(cfg) {
       }
       if (input.wasPressed('KeyU')) $('mute').textContent = audio.toggleMute() ? 'SOUND OFF' : '';
       if (input.wasPressed('KeyI')) { input.invertPitch = !input.invertPitch; toast(input.invertPitch ? 'Pitch inverted' : 'Pitch normal'); }
-      if (input.wasPressed('Enter') || input.wasPressed('Backspace')) spawn();
+      if (input.wasPressed('Enter') || input.wasPressed('Backspace')) {
+        if (combat.dying && !flight.crashed) { flight.crashed = true; toast('EJECTED'); }
+        else spawn();
+      }
     }
     if (paused || !started) dt = started ? 0 : dt * 0.25;
     time += dt;
 
+    if (started && dt > 0 && !flight.crashed && (combat.dying || combat.health < 50)) {
+      const hp = combat.health / 100;
+      if (combat.dying) {
+        // Flamed out and burning: controls barely answer, the nose drops and
+        // the jet rolls off into a descending spiral.
+        combat.dyingT += dt;
+        inp.pitch = inp.pitch * 0.35 - 0.3;
+        inp.roll = inp.roll * 0.35 + 0.5 * combat.spin;
+        inp.yaw *= 0.3;
+        inp.accelerate = 0; inp.airbrake = 0; inp.lever = 0;
+        if (combat.dyingT > 30) flight.crashed = true;
+      } else {
+        // Hydraulics and engine damage: weaker controls, less thrust, shudder.
+        const k = hp < 0.25 ? 0.6 : 0.8;
+        inp.pitch *= k; inp.roll *= k;
+        inp.accelerate *= hp < 0.25 ? 0.4 : 0.75;
+        inp.roll += (Math.random() - 0.5) * 0.25 * (1 - hp);
+        inp.pitch += (Math.random() - 0.5) * 0.12 * (1 - hp);
+      }
+    }
     if (started && dt > 0) flight.command(dt, inp);
 
     acc += dt;
@@ -322,16 +368,23 @@ async function boot(cfg) {
     if (patrols.kills > lastKills) { lastKills = patrols.kills; rumble.impulse(0.7, 0.5, 350); toast('SPLASH ONE  -  ' + patrols.kills + (patrols.kills === 1 ? ' kill' : ' kills')); }
     const bombsBefore = weapons.bombCount;
     if (dt > 0) aim.update(dt, flight, mp ? mp.meshes : aiBandits ? patrols.aircraft : []);
+    input.flying = started && !paused && !flight.crashed;
     if (started && !paused) weapons.update(dt, inp, flight);
+    if (started && !paused && inp.flares) {
+      if (flares.deploy(flight)) rumble.impulse(0.25, 0.4, 160);
+      else toast('Flares reloading');
+    }
+    flares.update(dt);
     if (practice) weapons.rounds = 240;   // unlimited ammo
     if (weapons.bombCount < bombsBefore) rumble.impulse(0.5, 0.2, 200);
     if (started && !paused && !flight.crashed) {
-      let hit = dt > 0 && banditsShoot ? patrolFire.update(dt, flight) : null;
+      let hit = dt > 0 && banditsShoot ? patrolFire.update(dt, flight, flares) : null;
       if (mpHit) { hit = hit || mpHit; mpHit = null; }
+      if (combat.dying) hit = null;
       else if (hit) {
-        combat.health -= hit === 'rocket' ? 34 : 7;
+        combat.health -= hit === 'rocket' ? 16 : 4;
         combat.flash = 0.35;
-        if (combat.health <= 0) { combat.shotDown = true; flight.crashed = true; }
+        if (combat.health <= 0) mortal();
       }
       if (hit) screenState.hitSeverity(hit === 'rocket' ? .85 : .22);
       rumble.update(inp.gamepad, {
@@ -352,6 +405,7 @@ async function boot(cfg) {
 
     vapour.update(flight, dt, time, camera.position);
 
+    if (!flight.crashed) damageTrail(effects, nozW.set(0, 0.4, 7).applyQuaternion(flight.quat).add(flight.pos), flight.vel, 1 - combat.health / 100, dt, combat.trail, combat.dying);
     effects.update(dt, camera.position);
     fires.update(dt, camera.position);
     // Dry exhaust thins as reheat lights. Sample by elapsed time so the
@@ -398,9 +452,9 @@ async function boot(cfg) {
     hud.draw(dt, camera, flight, rig, rig.mode === 1 ? cockpitView : jet, { pullUp });
     if (started && !flight.crashed) {
       drawRadar(hud, flight, mp ? mp.meshes : patrols.aircraft, patrols.time, rig.mode === 1);
-      drawWeaponHUD(hud, weapons);
+      drawWeaponHUD(hud, weapons, flares);
       aim.draw(hud, camera);
-      if (mode !== 'free') drawCombatHUD(hud, combat, aiBandits ? patrols.threat : 0);
+      if (mode !== 'free') drawCombatHUD(hud, combat, aiBandits ? patrols.threat : 0, banditsShoot ? patrolFire.incoming : Infinity, true);
       if (mp) mp.drawHUD(hud, camera, flight);
     }
     audio.update(flight, rig.mode === 1, pullUp, flight.crashed, time, camera, jet.group, mp ? mp.meshes : patrols.aircraft, rig.mode === 4);
@@ -413,7 +467,7 @@ async function boot(cfg) {
     const el = $('toast'); el.textContent = msg; el.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 1400);
   }
-  window.__game = { gfx, dynres, aim, weapons, flight, rig, terrain, jet, renderer, scene, camera, patrols, combat, rumble };
+  window.__game = { gfx, dynres, aim, weapons, mortal, flares, patrolFire, input, flight, rig, terrain, jet, renderer, scene, camera, patrols, combat, rumble };
 }
 
 // Optional high-detail model: drop assets/jet.glb (+ optional assets/jet.json {"rotationY":deg,"length":m,"offset":[x,y,z]}).

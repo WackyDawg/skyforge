@@ -94,7 +94,21 @@ export class SmokeSystem {
   }
 
   add(o) {
-    if (this.list.length >= this.max) return;
+    if (this.list.length >= this.max) {
+      // Battle damage and flares must stay visible even when ground fires
+      // fill the pool: replace the most faded of a few random puffs.
+      if (!o.priority) return;
+      let best = -1, worst = -1;
+      for (let s = 0; s < 8; s++) {
+        const i = (Math.random() * this.list.length) | 0, q = this.list[i];
+        const t = q.priority ? -1 : q.age / q.life;
+        if (t > worst) { worst = t; best = i; }
+      }
+      if (best < 0) return;
+      o.age = 0; o.rot = Math.random() * 6.28; o.spin = (Math.random() - 0.5) * 0.3; o.emit = o.emit || 0;
+      this.list[best] = o;
+      return;
+    }
     o.age = 0; o.rot = Math.random() * 6.28; o.spin = (Math.random() - 0.5) * 0.3; o.emit = o.emit || 0;
     this.list.push(o);
   }

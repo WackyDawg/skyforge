@@ -1,10 +1,17 @@
 import * as THREE from 'three';
+import { damageTrail } from './damage.js';
 
 // Hostile fighters that hunt the player. Each one runs a small dogfight
 // state machine: ATTACK (lead pursuit for a gun solution), EXTEND (after an
 // overshoot, run out and come back around) and BREAK (hard defensive turn
 // when the player is on its tail). Turn rate is G-limited, the bank follows
 // the lift vector, and terrain is checked along the flight path.
+//
+// On top of that they fly scripted F-16 basic fighter maneuvers with body
+// rates (roll, then pull at the G limit): barrel roll and jinking guns
+// defence, split-S to dive away, Immelmann to reverse after an overshoot,
+// and a high yo-yo to kill closure. Hits wear them down: smoke, then fire,
+// then an uncontrolled burning spin into the ground.
 
 // Spawn bearings relative to the player's heading (radians), distance (m),
 // height offset (m) and per-pilot aggression.
@@ -66,6 +73,7 @@ export class FighterPatrols {
       mesh.userData.ai = {
         pilot, fwd: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0),
         vel: new THREE.Vector3(), speed: 300, mode: 'attack', timer: 0, dead: false, deadT: 0,
+        hp: 100, dying: false, trail: {}, man: null, manCool: 0,
       };
       scene.add(mesh);
       return mesh;
@@ -97,6 +105,7 @@ export class FighterPatrols {
     ai.mode = 'attack';
     ai.timer = 0;
     ai.dead = false;
+    ai.hp = 100; ai.dying = false; ai.trail = {}; ai.man = null; ai.manCool = 3;
     plane.visible = true;
     this.orient(plane);
   }
@@ -110,6 +119,131 @@ export class FighterPatrols {
     plane.quaternion.setFromRotationMatrix(_m);
   }
 
+  // A cannon round struck `plane`. Returns 'kill' when it is fatal.
+  damage(plane, amount) {
+    const ai = plane.userData.ai;
+    if (!ai || ai.dead || ai.dying) return null;
+    ai.hp -= amount;
+    if (ai.hp > 0) {
+      // Badly hurt pilots stop fighting and run.
+      if (ai.hp < 35 && ai.mode !== 'extend') this.startExtend(ai);
+      return 'hit';
+    }
+    ai.dying = true;
+    ai.dyingT = 0;
+    ai.spin = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 1.6);
+    ai.man = null;
+    this.kills++;
+    return 'kill';
+  }
+
+  startExtend(ai) {
+    ai.mode = 'extend'; ai.timer = 3.5 + Math.random() * 2;
+    ai.extendDir = ai.fwd.clone().setY(0).normalize();
+    ai.extendDir.applyAxisAngle(UP, (Math.random() - 0.5) * 1.2);
+  }
+
+  startManeuver(ai, kind) {
+    ai.mode = 'maneuver';
+    ai.man = { kind, t: 0, phase: 0, turned: 0, side: Math.random() < 0.5 ? -1 : 1, seg: -1 };
+  }
+
+  // Roll about the nose until the lift vector points along `target`.
+  rollToward(ai, target, rate, dt) {
+    _lift.copy(target).addScaledVector(ai.fwd, -target.dot(ai.fwd));
+    if (_lift.lengthSq() < 1e-6) return true;
+    _lift.normalize();
+    const ang = ai.up.angleTo(_lift);
+    if (ang < 0.06) return true;
+    const sign = Math.sign(_axis.crossVectors(ai.up, _lift).dot(ai.fwd)) || 1;
+    ai.up.applyAxisAngle(ai.fwd, sign * Math.min(ang, rate * dt));
+    return false;
+  }
+
+  // Fly the current maneuver for one step with body rates. True when done.
+  flyManeuver(plane, ai, dt) {
+    const m = ai.man;
+    m.t += dt;
+    const ROLL = 3.2;   // rad/s, F-16 class roll rate (~180 deg/s)
+    const pullG = 8 + ai.pilot.aggression * 1.5 - (1 - ai.hp / 100) * 3;
+    const pull = Math.min(0.75, pullG * G / Math.max(ai.speed, 120));
+    let pitch = 0, speedT = 330;
+    const pos = plane.position;
+    _want.set(0, -1, 0);
+    switch (m.kind) {
+      case 'barrel':
+        // Helix around the old flight path: continuous roll with a steady pull.
+        ai.up.applyAxisAngle(ai.fwd, m.side * (2 * Math.PI / 3.6) * dt);
+        pitch = pull * 0.7; speedT = 300;
+        if (m.t > 3.6) return true;
+        break;
+      case 'splitS':
+        // Roll inverted, then pull through the bottom of a half loop.
+        if (m.phase === 0) { if (this.rollToward(ai, _want, ROLL, dt)) m.phase = 1; }
+        else { pitch = pull; m.turned += pitch * dt; speedT = 260; if (m.turned > Math.PI * 0.92 || (m.turned > 1.6 && ai.fwd.y > -0.05)) return true; }
+        break;
+      case 'immelmann':
+        // Wings level, half loop up, roll upright on top.
+        if (m.phase === 0) { if (this.rollToward(ai, UP, ROLL, dt)) m.phase = 1; }
+        else if (m.phase === 1) { pitch = pull; m.turned += pitch * dt; speedT = 250; if (m.turned > Math.PI * 0.94 || ai.speed < 190) m.phase = 2; }
+        else if (this.rollToward(ai, UP, ROLL, dt)) return true;
+        break;
+      case 'yoyo':
+        // High yo-yo: pull out of the turn plane to trade speed for height,
+        // then roll back toward the target and let pursuit take over.
+        if (m.phase === 0) { if (this.rollToward(ai, _want.set(0, 1, 0).addScaledVector(ai.up, 0.6), ROLL, dt)) m.phase = 1; }
+        else { pitch = pull * 0.8; speedT = 280; if (m.t > 2.2) return true; }
+        break;
+      case 'jink':
+        // Guns defence: unpredictable roll-and-pull segments of ~0.8 s.
+        {
+          const seg = Math.floor(m.t / 0.8);
+          if (seg !== m.seg) {
+            m.seg = seg;
+            m.dir = UP.clone().applyAxisAngle(ai.fwd, (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 1.4));
+          }
+          if (this.rollToward(ai, m.dir, ROLL, dt) || m.t % 0.8 > 0.35) pitch = pull;
+          speedT = 320;
+          if (m.t > 3.2) return true;
+        }
+        break;
+    }
+    if (pitch) {
+      _right.crossVectors(ai.fwd, ai.up).normalize();
+      ai.fwd.applyAxisAngle(_right, pitch * dt).normalize();
+      ai.up.applyAxisAngle(_right, pitch * dt);
+    }
+    ai.up.addScaledVector(ai.fwd, -ai.up.dot(ai.fwd)).normalize();
+    // Thrust only slowly offsets drag; climbing trades speed for height.
+    ai.speed = damp(ai.speed, speedT, 0.25, dt) - G * ai.fwd.y * dt;
+    ai.speed = clamp(ai.speed, 150, 470);
+    // Abort if the maneuver would run into the ground.
+    for (const t of [1.5, 3]) {
+      const s = ai.speed * t;
+      if (pos.y + ai.fwd.y * s < this.terrain.getHeight(pos.x + ai.fwd.x * s, pos.z + ai.fwd.z * s) + 300) return true;
+    }
+    return m.t > 16;
+  }
+
+  // Burning and out of control: spin, nose falls, impact.
+  flyDying(plane, ai, dt) {
+    const pos = plane.position;
+    ai.dyingT += dt;
+    ai.up.applyAxisAngle(ai.fwd, ai.spin * dt);
+    ai.fwd.y = Math.max(-0.92, ai.fwd.y - dt * 0.28);
+    ai.fwd.normalize();
+    ai.up.addScaledVector(ai.fwd, -ai.up.dot(ai.fwd)).normalize();
+    ai.speed = clamp(ai.speed - G * ai.fwd.y * dt * 0.5 - 8 * dt, 140, 420);
+    ai.vel.copy(ai.fwd).multiplyScalar(ai.speed);
+    pos.addScaledVector(ai.vel, dt);
+    this.orient(plane);
+    if (this.effects) damageTrail(this.effects, pos, ai.vel, 1, dt, ai.trail, true);
+    if (pos.y <= this.terrain.getHeight(pos.x, pos.z) + 6 || ai.dyingT > 18) {
+      this.effects?.explode(pos.clone(), ai.vel.clone().multiplyScalar(0.2));
+      plane.visible = false;
+    }
+  }
+
   update(dt, player) {
     if (dt <= 0) return;
     this.time += dt;
@@ -121,7 +255,7 @@ export class FighterPatrols {
       // Shot down by the player (weapons hide the mesh): count it and bring a
       // replacement in from beyond visual range after a delay.
       if (!plane.visible) {
-        if (!ai.dead) { ai.dead = true; ai.deadT = 0; this.kills++; }
+        if (!ai.dead) { ai.dead = true; ai.deadT = 0; ai.dying = false; }
         ai.deadT += dt;
         if (ai.deadT > RESPAWN_DELAY) {
           this.place(plane, player.pos, heading, ai.pilot, (Math.random() - 0.5) * Math.PI * 1.6 + Math.PI, 7000);
@@ -129,6 +263,7 @@ export class FighterPatrols {
         continue;
       }
       const pos = plane.position;
+      if (ai.dying) { this.flyDying(plane, ai, dt); continue; }
       _to.subVectors(player.pos, pos);
       const dist = _to.length();
       const toDir = _to.clone().divideScalar(Math.max(dist, 1));
@@ -137,17 +272,46 @@ export class FighterPatrols {
 
       // --- state transitions
       ai.timer -= dt;
+      ai.manCool -= dt;
+      const agl = pos.y - this.terrain.getHeight(pos.x, pos.z);
+      const fit = ai.hp > 35 && ai.manCool <= 0;
       if (ai.mode === 'attack') {
         if (dist < 180 || (dist < 700 && noseOn < -0.2)) {
-          ai.mode = 'extend'; ai.timer = 3.5 + Math.random() * 2;
-          ai.extendDir = ai.fwd.clone().setY(0).normalize();
-          ai.extendDir.applyAxisAngle(UP, (Math.random() - 0.5) * 1.2);
+          // Overshoot: reverse with an Immelmann or dive out with a split-S
+          // when there is room, otherwise extend and come back around.
+          const roll = Math.random();
+          if (fit && roll < 0.35 && ai.speed > 300 && agl > 400) this.startManeuver(ai, 'immelmann');
+          else if (fit && roll < 0.55 && agl > 2600) this.startManeuver(ai, 'splitS');
+          else this.startExtend(ai);
         } else if (dist < 1100 && playerOnUs > 0.97 && noseOn < 0.3 && Math.random() < dt * 0.6 * ai.pilot.aggression) {
-          ai.mode = 'break'; ai.timer = 2.2 + Math.random() * 1.5;
-          ai.breakSide = Math.random() < 0.5 ? -1 : 1;
+          // Guns defence: break turn, barrel roll, jink, or split-S away.
+          const roll = Math.random();
+          if (fit && roll < 0.25) this.startManeuver(ai, 'barrel');
+          else if (fit && roll < 0.5) this.startManeuver(ai, 'jink');
+          else if (fit && roll < 0.62 && agl > 2600) this.startManeuver(ai, 'splitS');
+          else {
+            ai.mode = 'break'; ai.timer = 2.2 + Math.random() * 1.5;
+            ai.breakSide = Math.random() < 0.5 ? -1 : 1;
+          }
+        } else if (fit && dist < 1000 && noseOn > 0.6 && ai.speed - player.speed > 70 && Math.random() < dt * 0.5) {
+          // Closing too fast in a turning fight: high yo-yo.
+          this.startManeuver(ai, 'yoyo');
         }
-      } else if (ai.timer <= 0 || (ai.mode === 'extend' && dist > 3200)) {
+      } else if (ai.mode === 'maneuver') {
+        // handled below
+      } else if (ai.timer <= 0 || (ai.mode === 'extend' && dist > 3200 && ai.hp >= 35)) {
         ai.mode = 'attack';
+      }
+      if (ai.mode === 'maneuver') {
+        if (this.flyManeuver(plane, ai, dt)) { ai.mode = 'attack'; ai.man = null; ai.manCool = 3 + Math.random() * 3; }
+        else {
+          ai.vel.copy(ai.fwd).multiplyScalar(ai.speed);
+          pos.addScaledVector(ai.vel, dt);
+          pos.y = Math.max(pos.y, this.terrain.getHeight(pos.x, pos.z) + 40);
+          this.orient(plane);
+          if (this.effects) damageTrail(this.effects, pos, ai.vel, 1 - ai.hp / 100, dt, ai.trail);
+          continue;
+        }
       }
 
       // --- desired direction
@@ -193,7 +357,7 @@ export class FighterPatrols {
       if (pos.y - ground < 160) { _want.y = Math.max(_want.y, 0.45); _want.normalize(); }
 
       // --- G-limited turn
-      const gMax = 8.5 + ai.pilot.aggression * 2.5;
+      const gMax = 8.5 + ai.pilot.aggression * 2.5 - (1 - ai.hp / 100) * 4;
       const maxTurn = Math.min(0.85, (gMax * G) / Math.max(ai.speed, 120)) * dt;
       _old.copy(ai.fwd);
       const ang = ai.fwd.angleTo(_want);
@@ -226,6 +390,7 @@ export class FighterPatrols {
       }
       ai.up.addScaledVector(ai.fwd, -ai.up.dot(ai.fwd)).normalize();
       this.orient(plane);
+      if (this.effects) damageTrail(this.effects, pos, ai.vel, 1 - ai.hp / 100, dt, ai.trail);
 
       if (ai.mode === 'attack' && dist < 2000) {
         threat = Math.max(threat, clamp((noseOn - 0.9) / 0.09, 0, 1) * (1 - dist / 2000));
