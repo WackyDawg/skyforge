@@ -76,9 +76,13 @@ export class ArcadeWeapons {
     const muzzle = this.mounts[this.cursor % this.mounts.length];
     this.cursor = (this.cursor + 1) % this.shots.length;
     muzzle.getWorldPosition(shot.body.position);
-    axis.copy(forward).applyQuaternion(flight.quat);
+    if (this.aim?.aimFrom(shot.body.position, axis)) {
+      shot.body.quaternion.setFromUnitVectors(forward, axis);
+    } else {
+      axis.copy(forward).applyQuaternion(flight.quat);
+      shot.body.quaternion.copy(flight.quat);
+    }
     shot.velocity.copy(axis).multiplyScalar(1250);
-    shot.body.quaternion.copy(flight.quat);
     shot.body.visible = true;
     shot.life = 2.5;
     this.rounds--;

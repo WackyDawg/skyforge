@@ -6,10 +6,10 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uCA: { value: 0.00035 }, uVision: { value: new THREE.Vector4(0, 0, 0, 0) } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uCA: { value: 0.00035 }, uVision: { value: new THREE.Vector4(0, 0, 0, 0) }, uSharp: { value: 0.2 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; uniform float uCA; uniform vec4 uVision;
+    uniform sampler2D tDiffuse; uniform float uTime; uniform vec2 uRes; uniform float uCA; uniform vec4 uVision; uniform float uSharp;
     varying vec2 vUv;
     void main(){
       vec2 d = vUv - 0.5;
@@ -19,6 +19,12 @@ const GradeShader = {
       col.r = texture2D(tDiffuse, vUv - off).r;
       col.g = texture2D(tDiffuse, vUv).g;
       col.b = texture2D(tDiffuse, vUv + off).b;
+      // Unsharp mask: crisp edges, and recovers detail when upscaling.
+      vec2 px = 1.0 / uRes;
+      vec3 blur = .25 * (texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb
+                       + texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb);
+      vec3 detail = col - blur;
+      col = max(col + detail * uSharp / (1.0 + 4.0 * abs(detail)), 0.0);
       // vignette
       col *= mix(1.0, smoothstep(0.85, 0.2, sqrt(r2)), 0.35);
       // subtle split-tone: cool shadows, warm highlights
@@ -53,6 +59,7 @@ export function createPost(renderer, scene, camera, gfx = {}) {
       if (state) grade.uniforms.uVision.value.set(state.grey, state.red,
         Math.max(state.damage, state.lowHealth), state.smear);
       grade.uniforms.uTime.value = time;
+      if (state && state.sharpen !== undefined) grade.uniforms.uSharp.value = state.sharpen;
       grade.uniforms.uRes.value.set(size.x, size.y);
       composer.render();
     },

@@ -25,10 +25,14 @@ export const PRESETS = {
     clouds: 0.75,
     trees: 0.7,
   },
+  // HD: full native screen resolution (up to 2x on high-DPI screens) with
+  // every effect on. Resolution only dips (with sharpening) if the frame
+  // rate falls under ~30 fps.
   high: {
-    label: 'High',
-    pixelRatio: 1.5,
+    label: 'HD',
+    pixelRatio: 2,
     scale: [0.8, 1],
+    target: 1 / 30,
     msaa: 4,
     bloom: true,
     shadowMap: 2048, softShadows: true,
@@ -36,7 +40,29 @@ export const PRESETS = {
     clouds: 1,
     trees: 1,
   },
+  // Ultra HD: renders at least 1080 lines even in a small window
+  // (supersampled), sharper shadows, longer terrain detail, denser forests.
+  ultra: {
+    label: 'Ultra HD',
+    pixelRatio: 2,
+    minLines: 1080,
+    scale: [0.7, 1],
+    target: 1 / 30,
+    msaa: 4,
+    bloom: true,
+    shadowMap: 4096, softShadows: true,
+    lod: 5.5,
+    clouds: 1,
+    trees: 1.3,
+  },
 };
+
+// Native screen pixels, capped; Ultra also guarantees a minimum line count.
+export function basePixelRatio(gfx) {
+  const native = Math.min(devicePixelRatio, gfx.pixelRatio);
+  const lines = gfx.minLines ? gfx.minLines / Math.max(1, innerHeight) : 0;
+  return Math.min(gfx.pixelRatio, Math.max(native, lines));
+}
 
 export function gpuName() {
   try {
@@ -82,10 +108,12 @@ export class DynamicResolution {
     this.scale = gfx.scale[1];
     this.avg = 1 / 60;
     this.timer = 0;
-    this.target = gfx.tier === 'high' ? 1 / 55 : 1 / 32;
+    this.target = gfx.target ?? 1 / 32;
     this.fps = 60;
   }
-  get pixelRatio() { return Math.min(devicePixelRatio, this.gfx.pixelRatio) * this.scale; }
+  get pixelRatio() { return basePixelRatio(this.gfx) * this.scale; }
+  // Sharpening restores crispness, stronger when rendering below native.
+  get sharpen() { return Math.min(0.9, 0.18 + 1.2 * (1 - this.scale)); }
   update(rawDt) {
     if (!(rawDt > 0) || rawDt > 0.5) return;       // tab switch / stall
     this.avg += (rawDt - this.avg) * 0.05;

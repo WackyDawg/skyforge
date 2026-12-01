@@ -28,7 +28,8 @@ import { Effects } from './effects.js';
 import { JetAudio } from './audio.js';
 import { GroundFires } from './smoke.js';
 import { createPost } from './post.js';
-import { resolveGraphics, DynamicResolution } from './graphics.js';
+import { AutoAim } from './auto-aim.js';
+import { resolveGraphics, DynamicResolution, basePixelRatio } from './graphics.js';
 
 const $ = (id) => document.getElementById(id);
 let loadStep = 0;
@@ -65,11 +66,11 @@ async function boot(cfg) {
   const practice = mode === 'practice';
   const MODE_NAME = { dogfight: 'Dogfight', practice: 'Practice', free: 'Free Flight', multiplayer: 'Multiplayer' };
   const canvas = $('scene');
-  const gfx = resolveGraphics(cfg.settings?.graphics);
+  const gfx = resolveGraphics(cfg.settings?.graphics ?? 'high');
   console.info('[graphics]', gfx.tier, gfx.auto ? '(auto)' : '', gfx.gpu);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
   if (!renderer.capabilities.isWebGL2) throw new Error('WebGL2 is required.');
-  renderer.setPixelRatio(Math.min(devicePixelRatio, gfx.pixelRatio) * gfx.scale[1]);
+  renderer.setPixelRatio(basePixelRatio(gfx) * gfx.scale[1]);
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
@@ -126,6 +127,8 @@ async function boot(cfg) {
   const audio = new JetAudio();
   const weapons = new ArcadeWeapons(scene, jet, terrain, patrols, effects, audio);
   hud.weapons = weapons;
+  const aim = new AutoAim(cfg.settings.autoAim !== false);
+  weapons.aim = aim;
   let mp = null, mpHit = null;
   if (mode === 'multiplayer') {
     mp = new Multiplayer(scene, fighterTemplate, { name: cfg.mp?.name || cfg.settings.callsign || 'Pilot', room: cfg.mp?.room || cfg.settings.room || 'ALPHA', map: cfg.map.id });
@@ -277,6 +280,7 @@ async function boot(cfg) {
       if (input.wasPressed('KeyP') || input.wasPressed('Escape')) openPause();
       if (input.wasPressed('KeyC')) rig.next();
       for (let i = 0; i < CAMERA_MODES.length; i++) if (input.wasPressed('Digit' + (i + 1))) rig.setMode(i);
+      if (input.wasPressed('KeyL')) toast(aim.toggle() ? 'Auto aim ON' : 'Auto aim OFF');
       if (input.wasPressed('KeyH')) $('help').classList.toggle('show');
       if (input.wasPressed('KeyK')) rumble.linkPlayStation();
       if (input.wasPressed('KeyM')) toast((flight.toggleMode() === 'expert' ? 'EXPERT controls (direct rates)' : 'STANDARD controls (assisted)'));
@@ -317,6 +321,7 @@ async function boot(cfg) {
     combat.kills = mp ? mp.kills : patrols.kills;
     if (patrols.kills > lastKills) { lastKills = patrols.kills; rumble.impulse(0.7, 0.5, 350); toast('SPLASH ONE  -  ' + patrols.kills + (patrols.kills === 1 ? ' kill' : ' kills')); }
     const bombsBefore = weapons.bombCount;
+    if (dt > 0) aim.update(dt, flight, mp ? mp.meshes : aiBandits ? patrols.aircraft : []);
     if (started && !paused) weapons.update(dt, inp, flight);
     if (practice) weapons.rounds = 240;   // unlimited ammo
     if (weapons.bombCount < bombsBefore) rumble.impulse(0.5, 0.2, 200);
@@ -388,11 +393,13 @@ async function boot(cfg) {
     }
 
     screenState.update(dt, {gLoad: flight.pilotG, health: combat.health / 100, alive: !flight.crashed});
+    screenState.sharpen = dynres.sharpen;
     post.render(time, screenState);
     hud.draw(dt, camera, flight, rig, rig.mode === 1 ? cockpitView : jet, { pullUp });
     if (started && !flight.crashed) {
       drawRadar(hud, flight, mp ? mp.meshes : patrols.aircraft, patrols.time, rig.mode === 1);
       drawWeaponHUD(hud, weapons);
+      aim.draw(hud, camera);
       if (mode !== 'free') drawCombatHUD(hud, combat, aiBandits ? patrols.threat : 0);
       if (mp) mp.drawHUD(hud, camera, flight);
     }
@@ -406,7 +413,7 @@ async function boot(cfg) {
     const el = $('toast'); el.textContent = msg; el.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 1400);
   }
-  window.__game = { gfx, dynres, flight, rig, terrain, jet, renderer, scene, camera, patrols, combat, rumble };
+  window.__game = { gfx, dynres, aim, weapons, flight, rig, terrain, jet, renderer, scene, camera, patrols, combat, rumble };
 }
 
 // Optional high-detail model: drop assets/jet.glb (+ optional assets/jet.json {"rotationY":deg,"length":m,"offset":[x,y,z]}).

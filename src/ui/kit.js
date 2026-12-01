@@ -20,10 +20,12 @@ export const ICON = {
 
 // ------------------------------------------------------------ settings
 const KEY = 'skyforge.settings.v1';
-export const DEFAULTS = { controls: 'standard', invert: false, sound: true, camera: 'cockpit', map: 'kargil', mode: 'dogfight', callsign: '', room: 'ALPHA', graphics: 'auto' };
+export const DEFAULTS = { controls: 'standard', invert: false, sound: true, camera: 'cockpit', map: 'kargil', mode: 'dogfight', callsign: '', room: 'ALPHA', graphics: 'high', autoAim: true };
 export function loadSettings() {
   let s;
   try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { s = { ...DEFAULTS }; }
+  // Graphics now default to HD; move older saved 'auto' settings over once.
+  if (s.gfxV !== 2) { if (s.graphics === 'auto') s.graphics = 'high'; s.gfxV = 2; }
   if (!s.callsign) s.callsign = 'Viper-' + Math.floor(100 + Math.random() * 900);
   return s;
 }

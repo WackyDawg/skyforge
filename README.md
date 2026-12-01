@@ -44,6 +44,7 @@ Then open http://localhost:8080, press any button, pick a map and a mode (Dogfig
 | Accelerate / afterburner (release for cruise) | Shift | RT |
 | Decelerate / airbrake | Ctrl or Z | LT |
 | Cannon | F, J or left click | A / Cross |
+| Auto aim on / off | L | D-pad up |
 | Bomb | Space, B or right click | B / Circle |
 | Camera | C or 1–5 | View / Share (Triangle also cycles) |
 | Look around | Middle drag or hold V and move the mouse | Right stick |

@@ -132,7 +132,7 @@
 .ps-set-name { font-size: 17px; font-weight: 600; }
 .ps-set-help { font-size: 13px; color: var(--ui-dim); margin-top: 3px; }
 .ps-seg { display: inline-flex; background: rgba(255,255,255,.08); border-radius: 999px; padding: 3px; flex: 0 0 auto; }
-.ps-seg span { padding: 7px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ui-dim); white-space: nowrap; }
+.ps-seg span { padding: 7px 11px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ui-dim); white-space: nowrap; }
 .ps-seg span.on { background: #fff; color: #0b0d12; }
 .ps-pill { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.12); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .ps-keys { width: 100%; border-collapse: collapse; font-size: 15px; }
